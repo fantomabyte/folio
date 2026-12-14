@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from contextlib import contextmanager
+from deployment_security import request_origin, configured_origin
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -27,7 +28,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.3.2', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.4.0', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -45,6 +46,8 @@ def db():
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY, name TEXT NOT NULL, institution TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL CHECK(kind IN ('cash','credit','investment','asset','liability')), balance INTEGER NOT NULL DEFAULT 0, external_key TEXT UNIQUE);
 CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id), posted TEXT NOT NULL, merchant TEXT NOT NULL, amount INTEGER NOT NULL, category TEXT NOT NULL DEFAULT 'Uncategorized', note TEXT NOT NULL DEFAULT '', ignored TEXT NOT NULL DEFAULT '' CHECK(ignored IN ('','budget','everything')), tags TEXT NOT NULL DEFAULT '', external_key TEXT UNIQUE);
+CREATE INDEX IF NOT EXISTS transactions_posted_idx ON transactions(posted DESC,id DESC);
+CREATE INDEX IF NOT EXISTS transactions_category_posted_idx ON transactions(category,posted DESC,id DESC);
 CREATE TABLE IF NOT EXISTS bills(id INTEGER PRIMARY KEY, name TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>=0), due TEXT NOT NULL, cadence TEXT NOT NULL DEFAULT 'monthly', paid INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, tx_id INTEGER NOT NULL, before_json TEXT NOT NULL, after_json TEXT NOT NULL, changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
@@ -67,8 +70,9 @@ def init():
 @app.middleware('http')
 async def local_only(request: Request, call_next):
     # Host and origin checks protect the loopback-only development server from browser cross-origin writes.
-    if request.url.hostname not in ('127.0.0.1','localhost','testserver','::1'):
-        return JSONResponse({'detail':'Local access only'},403)
+    expected_origin = request_origin(request, LIVE, os.getenv('FOLIO_HTTPS_ORIGIN', ''))
+    if expected_origin is None:
+        return JSONResponse({'detail':'Private access only'},403)
     if LIVE:
         try:
             auth=request.headers.get('authorization','')
@@ -78,13 +82,15 @@ async def local_only(request: Request, call_next):
         except (ValueError,UnicodeError,KeyError): valid=False
         if not valid: return JSONResponse({'detail':'Local login required'},401,headers={'WWW-Authenticate':'Basic realm="Folio local", charset="UTF-8"','Cache-Control':'no-store'})
     origin=request.headers.get('origin')
-    if origin and origin != str(request.base_url).rstrip('/'):
+    if (origin and origin != expected_origin) or (expected_origin.startswith('https://') and request.method in ('POST','PATCH','DELETE','PUT') and origin != expected_origin):
         return JSONResponse({'detail':'Cross-origin access rejected'},403)
     if request.method in ('POST','PATCH','DELETE') and not request.headers.get('content-type','').startswith('application/json'):
         return JSONResponse({'detail':'JSON required'},415)
     response=await call_next(request)
     response.headers['Cache-Control']='no-store'
     response.headers['X-Content-Type-Options']='nosniff'
+    if expected_origin.startswith('https://'):
+        response.headers['Strict-Transport-Security']='max-age=31536000'
     response.headers['Content-Security-Policy']="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"
     if SANDBOX or LIVE:
         response.headers['Content-Security-Policy'] += '; frame-src https://cdn.plaid.com; connect-src \'self\' https://sandbox.plaid.com https://production.plaid.com'
@@ -121,6 +127,11 @@ class Import(BaseModel):
     confirm: bool=False
 
 @app.get('/')
+@app.get('/Overview/')
+@app.get('/Transactions/')
+@app.get('/Accounts/')
+@app.get('/Bills/')
+@app.get('/Settings/')
 def home(): return FileResponse(ROOT/'static'/'index.html')
 app.mount('/static', StaticFiles(directory=ROOT/'static'),name='static')
 
@@ -241,11 +252,17 @@ def export():
 
 from plaid_sync import install
 install(app, db, init, lambda: SANDBOX, lambda: DB, lambda: LIVE)
+from workspace import install as install_workspace
+install_workspace(app, db, init, rows, lambda: {'demo':DEMO,'sandbox':SANDBOX,'live':LIVE})
 
 if __name__=='__main__':
     import uvicorn
     from threading import Event, Thread
     from plaid_sync import automatic_interval, automatic_job, run_scheduler
+    if LIVE:
+        if (ROOT / 'data' / '.production-retired').exists():
+            raise SystemExit('Production retired on this host; use the primary server.')
+        configured_origin(os.getenv('FOLIO_HTTPS_ORIGIN', ''))
     init()
     minutes = automatic_interval()
     stop = Event()
@@ -254,7 +271,7 @@ if __name__=='__main__':
         worker = Thread(target=run_scheduler, args=(stop, minutes, lambda: automatic_job(db, DB, init, live=LIVE, sandbox=SANDBOX)), daemon=True, name='folio-sync')
         worker.start()
     try:
-        uvicorn.run(app,host='127.0.0.1',port=8768,access_log=False)
+        uvicorn.run(app,host='127.0.0.1',port=8768,access_log=False,proxy_headers=False)
     finally:
         stop.set()
         if worker is not None:

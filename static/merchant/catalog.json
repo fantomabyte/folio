@@ -1,0 +1,851 @@
+[
+  {
+    "id": "amazon",
+    "domain": "www.amazon.com",
+    "aliases": [
+      "amazon",
+      "amzn",
+      "amzn mktp",
+      "amazon com",
+      "amazon marketplace"
+    ]
+  },
+  {
+    "id": "quiktrip",
+    "domain": "www.quiktrip.com",
+    "aliases": [
+      "quiktrip",
+      "quik trip",
+      "qt"
+    ]
+  },
+  {
+    "id": "target",
+    "domain": "www.target.com",
+    "aliases": [
+      "target",
+      "target com",
+      "tgt"
+    ]
+  },
+  {
+    "id": "costco",
+    "domain": "www.costco.com",
+    "aliases": [
+      "costco",
+      "cost co",
+      "costco whse",
+      "costco wholesale",
+      "costco gas"
+    ]
+  },
+  {
+    "id": "spotify",
+    "domain": "www.spotify.com",
+    "aliases": [
+      "spotify",
+      "spotify usa",
+      "spotify premium"
+    ]
+  },
+  {
+    "id": "round-rock",
+    "domain": "www.roundrocktexas.gov",
+    "aliases": [
+      "city of round rock",
+      "city of round ro",
+      "city of round r",
+      "city round rock",
+      "round rock city",
+      "round rock utilities",
+      "round rock utility",
+      "round rock texas",
+      "round rock water",
+      "roundrocktexas gov"
+    ]
+  },
+  {
+    "id": "venmo",
+    "domain": "venmo.com",
+    "aliases": [
+      "venmo"
+    ]
+  },
+  {
+    "id": "petsmart",
+    "domain": "www.petsmart.com",
+    "aliases": [
+      "petsmart",
+      "pet smart"
+    ]
+  },
+  {
+    "id": "tracfone",
+    "domain": "www.tracfone.com",
+    "aliases": [
+      "tracfone",
+      "trac fone",
+      "tracfone wireless"
+    ]
+  },
+  {
+    "id": "academy",
+    "domain": "www.academy.com",
+    "aliases": [
+      "academy sports",
+      "academy sporting goods",
+      "academy"
+    ]
+  },
+  {
+    "id": "heb",
+    "domain": "www.heb.com",
+    "aliases": [
+      "h e b",
+      "heb",
+      "h e butt",
+      "heb grocery"
+    ]
+  },
+  {
+    "id": "central-market",
+    "domain": "www.centralmarket.com",
+    "aliases": [
+      "central market"
+    ]
+  },
+  {
+    "id": "walmart",
+    "domain": "www.walmart.com",
+    "aliases": [
+      "walmart",
+      "wal mart",
+      "wm supercenter",
+      "wm superctr",
+      "walmart com",
+      "walmart fuel"
+    ]
+  },
+  {
+    "id": "sams-club",
+    "domain": "www.samsclub.com",
+    "aliases": [
+      "sams club",
+      "sam s club",
+      "samsclub"
+    ]
+  },
+  {
+    "id": "whole-foods",
+    "domain": "www.wholefoodsmarket.com",
+    "aliases": [
+      "whole foods",
+      "wholefds",
+      "wholefoods",
+      "whole foods market"
+    ]
+  },
+  {
+    "id": "trader-joes",
+    "domain": "www.traderjoes.com",
+    "aliases": [
+      "trader joe s",
+      "trader joes",
+      "traderjoe s"
+    ]
+  },
+  {
+    "id": "aldi",
+    "domain": "www.aldi.us",
+    "aliases": [
+      "aldi"
+    ]
+  },
+  {
+    "id": "sprouts",
+    "domain": "www.sprouts.com",
+    "aliases": [
+      "sprouts",
+      "sprouts farmers market"
+    ]
+  },
+  {
+    "id": "kroger",
+    "domain": "www.kroger.com",
+    "aliases": [
+      "kroger"
+    ]
+  },
+  {
+    "id": "walgreens",
+    "domain": "www.walgreens.com",
+    "aliases": [
+      "walgreens",
+      "wal greens"
+    ]
+  },
+  {
+    "id": "cvs",
+    "domain": "www.cvs.com",
+    "aliases": [
+      "cvs",
+      "cvs pharmacy"
+    ]
+  },
+  {
+    "id": "home-depot",
+    "domain": "www.homedepot.com",
+    "aliases": [
+      "home depot",
+      "the home depot",
+      "homedepot"
+    ]
+  },
+  {
+    "id": "lowes",
+    "domain": "www.lowes.com",
+    "aliases": [
+      "lowes",
+      "lowe s"
+    ]
+  },
+  {
+    "id": "ikea",
+    "domain": "www.ikea.com",
+    "aliases": [
+      "ikea"
+    ]
+  },
+  {
+    "id": "best-buy",
+    "domain": "www.bestbuy.com",
+    "aliases": [
+      "best buy",
+      "bestbuy"
+    ]
+  },
+  {
+    "id": "apple",
+    "domain": "www.apple.com",
+    "aliases": [
+      "apple com bill",
+      "apple com",
+      "apple store",
+      "apple services",
+      "itunes",
+      "apple music",
+      "apple tv",
+      "apple"
+    ]
+  },
+  {
+    "id": "google",
+    "domain": "www.google.com",
+    "aliases": [
+      "google",
+      "google play",
+      "google one",
+      "google storage"
+    ]
+  },
+  {
+    "id": "youtube",
+    "domain": "www.youtube.com",
+    "aliases": [
+      "youtube",
+      "google youtube",
+      "yt premium"
+    ]
+  },
+  {
+    "id": "netflix",
+    "domain": "www.netflix.com",
+    "aliases": [
+      "netflix"
+    ]
+  },
+  {
+    "id": "hulu",
+    "domain": "www.hulu.com",
+    "aliases": [
+      "hulu"
+    ]
+  },
+  {
+    "id": "disney",
+    "domain": "www.disneyplus.com",
+    "aliases": [
+      "disney plus",
+      "disneyplus",
+      "disney"
+    ]
+  },
+  {
+    "id": "max",
+    "domain": "www.hbomax.com",
+    "aliases": [
+      "hbo max",
+      "hbomax",
+      "max com"
+    ]
+  },
+  {
+    "id": "prime-video",
+    "domain": "www.primevideo.com",
+    "aliases": [
+      "prime video",
+      "amazon prime video"
+    ]
+  },
+  {
+    "id": "paypal",
+    "domain": "www.paypal.com",
+    "aliases": [
+      "paypal",
+      "pay pal"
+    ]
+  },
+  {
+    "id": "cash-app",
+    "domain": "cash.app",
+    "aliases": [
+      "cash app",
+      "cashapp",
+      "square cash"
+    ]
+  },
+  {
+    "id": "zelle",
+    "domain": "www.zellepay.com",
+    "aliases": [
+      "zelle"
+    ]
+  },
+  {
+    "id": "verizon",
+    "domain": "www.verizon.com",
+    "aliases": [
+      "verizon",
+      "vzwrlss",
+      "vzw"
+    ]
+  },
+  {
+    "id": "att",
+    "domain": "www.att.com",
+    "aliases": [
+      "at t",
+      "att",
+      "at and t"
+    ]
+  },
+  {
+    "id": "tmobile",
+    "domain": "www.t-mobile.com",
+    "aliases": [
+      "t mobile",
+      "tmobile"
+    ]
+  },
+  {
+    "id": "spectrum",
+    "domain": "www.spectrum.com",
+    "aliases": [
+      "spectrum",
+      "charter communications"
+    ]
+  },
+  {
+    "id": "mint-mobile",
+    "domain": "www.mintmobile.com",
+    "aliases": [
+      "mint mobile",
+      "mintmobile"
+    ]
+  },
+  {
+    "id": "chewy",
+    "domain": "www.chewy.com",
+    "aliases": [
+      "chewy"
+    ]
+  },
+  {
+    "id": "petco",
+    "domain": "www.petco.com",
+    "aliases": [
+      "petco",
+      "pet co"
+    ]
+  },
+  {
+    "id": "rei",
+    "domain": "www.rei.com",
+    "aliases": [
+      "rei",
+      "recreational equipment"
+    ]
+  },
+  {
+    "id": "dicks",
+    "domain": "www.dickssportinggoods.com",
+    "aliases": [
+      "dick s sporting goods",
+      "dicks sporting goods",
+      "dicks sporting"
+    ]
+  },
+  {
+    "id": "bass-pro",
+    "domain": "www.basspro.com",
+    "aliases": [
+      "bass pro",
+      "basspro"
+    ]
+  },
+  {
+    "id": "cabelas",
+    "domain": "www.cabelas.com",
+    "aliases": [
+      "cabelas",
+      "cabela s"
+    ]
+  },
+  {
+    "id": "shell",
+    "domain": "www.shell.us",
+    "aliases": [
+      "shell",
+      "shell oil"
+    ]
+  },
+  {
+    "id": "exxon",
+    "domain": "www.exxon.com",
+    "aliases": [
+      "exxon",
+      "exxonmobil",
+      "exxon mobil",
+      "mobil"
+    ]
+  },
+  {
+    "id": "chevron",
+    "domain": "www.chevron.com",
+    "aliases": [
+      "chevron",
+      "texaco"
+    ]
+  },
+  {
+    "id": "buc-ees",
+    "domain": "buc-ees.com",
+    "aliases": [
+      "buc ee s",
+      "buc ees",
+      "bucees",
+      "buc ee"
+    ]
+  },
+  {
+    "id": "7-eleven",
+    "domain": "www.7-eleven.com",
+    "aliases": [
+      "7 eleven",
+      "7eleven",
+      "seven eleven"
+    ]
+  },
+  {
+    "id": "circle-k",
+    "domain": "www.circlek.com",
+    "aliases": [
+      "circle k",
+      "circlek"
+    ]
+  },
+  {
+    "id": "starbucks",
+    "domain": "www.starbucks.com",
+    "aliases": [
+      "starbucks"
+    ]
+  },
+  {
+    "id": "chick-fil-a",
+    "domain": "www.chick-fil-a.com",
+    "aliases": [
+      "chick fil a",
+      "chickfila",
+      "chick fil"
+    ]
+  },
+  {
+    "id": "whataburger",
+    "domain": "whataburger.com",
+    "aliases": [
+      "whataburger"
+    ]
+  },
+  {
+    "id": "mcdonalds",
+    "domain": "www.mcdonalds.com",
+    "aliases": [
+      "mcdonalds",
+      "mcdonald s",
+      "mcdonald"
+    ]
+  },
+  {
+    "id": "chipotle",
+    "domain": "www.chipotle.com",
+    "aliases": [
+      "chipotle"
+    ]
+  },
+  {
+    "id": "in-n-out",
+    "domain": "www.in-n-out.com",
+    "aliases": [
+      "in n out",
+      "innout"
+    ]
+  },
+  {
+    "id": "taco-bell",
+    "domain": "www.tacobell.com",
+    "aliases": [
+      "taco bell",
+      "tacobell"
+    ]
+  },
+  {
+    "id": "pinthouse",
+    "domain": "pinthouse.com",
+    "aliases": [
+      "pinthouse",
+      "pinthouse pizza"
+    ]
+  },
+  {
+    "id": "doordash",
+    "domain": "www.doordash.com",
+    "aliases": [
+      "doordash",
+      "door dash",
+      "dd doordash"
+    ]
+  },
+  {
+    "id": "uber",
+    "domain": "www.uber.com",
+    "aliases": [
+      "uber",
+      "uber eats"
+    ]
+  },
+  {
+    "id": "lyft",
+    "domain": "www.lyft.com",
+    "aliases": [
+      "lyft"
+    ]
+  },
+  {
+    "id": "southwest",
+    "domain": "www.southwest.com",
+    "aliases": [
+      "southwest airlines",
+      "southwest air",
+      "southwestair"
+    ]
+  },
+  {
+    "id": "airbnb",
+    "domain": "www.airbnb.com",
+    "aliases": [
+      "airbnb"
+    ]
+  },
+  {
+    "id": "usps",
+    "domain": "www.usps.com",
+    "aliases": [
+      "usps",
+      "us postal service"
+    ]
+  },
+  {
+    "id": "ups",
+    "domain": "www.ups.com",
+    "aliases": [
+      "the ups store",
+      "ups store",
+      "ups"
+    ]
+  },
+  {
+    "id": "fedex",
+    "domain": "www.fedex.com",
+    "aliases": [
+      "fedex",
+      "fed ex"
+    ]
+  },
+  {
+    "id": "navy-federal",
+    "domain": "www.navyfederal.org",
+    "aliases": [
+      "navy federal",
+      "nfcu"
+    ]
+  },
+  {
+    "id": "chase",
+    "domain": "www.chase.com",
+    "aliases": [
+      "chase",
+      "jpmorgan chase"
+    ]
+  },
+  {
+    "id": "sofi",
+    "domain": "www.sofi.com",
+    "aliases": [
+      "sofi",
+      "so fi"
+    ]
+  },
+  {
+    "id": "wells-fargo",
+    "domain": "www.wellsfargo.com",
+    "aliases": [
+      "wells fargo",
+      "wellsfargo"
+    ]
+  },
+  {
+    "id": "acorns",
+    "domain": "www.acorns.com",
+    "aliases": [
+      "acorns"
+    ]
+  },
+  {
+    "id": "robinhood",
+    "domain": "robinhood.com",
+    "aliases": [
+      "robinhood"
+    ]
+  },
+  {
+    "id": "northpointe",
+    "domain": "www.northpointe.com",
+    "aliases": [
+      "northpointe",
+      "northpointe bank"
+    ]
+  },
+  {
+    "id": "georgetown",
+    "domain": "georgetowntexas.gov",
+    "aliases": [
+      "city of georgetown",
+      "georgetown utility",
+      "georgetown utilities",
+      "georgetown texas"
+    ]
+  },
+  {
+    "id": "austin-community-college",
+    "domain": "www.austincc.edu",
+    "aliases": [
+      "austin community college",
+      "austin comm college",
+      "austin cc"
+    ]
+  },
+  {
+    "id": "texas-toll",
+    "domain": "www.txtag.org",
+    "aliases": [
+      "txtag",
+      "tx tag"
+    ]
+  },
+  {
+    "id": "ctrma",
+    "domain": "www.mobilityauthority.com",
+    "aliases": [
+      "ctrma",
+      "central texas regional mobility"
+    ]
+  },
+  {
+    "id": "proton",
+    "domain": "proton.me",
+    "aliases": [
+      "proton mail",
+      "proton vpn",
+      "protonmail",
+      "protonvpn",
+      "proton ag"
+    ]
+  },
+  {
+    "id": "github",
+    "domain": "github.com",
+    "aliases": [
+      "github"
+    ]
+  },
+  {
+    "id": "openai",
+    "domain": "openai.com",
+    "aliases": [
+      "openai",
+      "open ai",
+      "chatgpt"
+    ]
+  },
+  {
+    "id": "microsoft",
+    "domain": "www.microsoft.com",
+    "aliases": [
+      "microsoft",
+      "msft",
+      "xbox"
+    ]
+  },
+  {
+    "id": "steam",
+    "domain": "store.steampowered.com",
+    "aliases": [
+      "steamgames",
+      "steam games",
+      "steampowered",
+      "steam purchase",
+      "valve steam"
+    ]
+  },
+  {
+    "id": "nintendo",
+    "domain": "www.nintendo.com",
+    "aliases": [
+      "nintendo"
+    ]
+  },
+  {
+    "id": "playstation",
+    "domain": "www.playstation.com",
+    "aliases": [
+      "playstation",
+      "play station",
+      "psn"
+    ]
+  },
+  {
+    "id": "etsy",
+    "domain": "www.etsy.com",
+    "aliases": [
+      "etsy"
+    ]
+  },
+  {
+    "id": "ebay",
+    "domain": "www.ebay.com",
+    "aliases": [
+      "ebay",
+      "e bay"
+    ]
+  },
+  {
+    "id": "patreon",
+    "domain": "www.patreon.com",
+    "aliases": [
+      "patreon"
+    ]
+  },
+  {
+    "id": "adobe",
+    "domain": "www.adobe.com",
+    "aliases": [
+      "adobe"
+    ]
+  },
+  {
+    "id": "canva",
+    "domain": "www.canva.com",
+    "aliases": [
+      "canva"
+    ]
+  },
+  {
+    "id": "dropbox",
+    "domain": "www.dropbox.com",
+    "aliases": [
+      "dropbox"
+    ]
+  },
+  {
+    "id": "turo",
+    "domain": "turo.com",
+    "aliases": [
+      "turo"
+    ]
+  },
+  {
+    "id": "booking",
+    "domain": "www.booking.com",
+    "aliases": [
+      "booking com",
+      "bookingcom"
+    ]
+  },
+  {
+    "id": "expedia",
+    "domain": "www.expedia.com",
+    "aliases": [
+      "expedia"
+    ]
+  },
+  {
+    "id": "hilton",
+    "domain": "www.hilton.com",
+    "aliases": [
+      "hilton"
+    ]
+  },
+  {
+    "id": "marriott",
+    "domain": "www.marriott.com",
+    "aliases": [
+      "marriott"
+    ]
+  },
+  {
+    "id": "united",
+    "domain": "www.united.com",
+    "aliases": [
+      "united airlines",
+      "united air"
+    ]
+  },
+  {
+    "id": "delta",
+    "domain": "www.delta.com",
+    "aliases": [
+      "delta air lines",
+      "delta airlines",
+      "delta air"
+    ]
+  },
+  {
+    "id": "american-airlines",
+    "domain": "www.aa.com",
+    "aliases": [
+      "american airlines",
+      "american air"
+    ]
+  }
+]

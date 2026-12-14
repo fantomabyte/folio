@@ -2,6 +2,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 umask 077
+[[ ! -e data/.production-retired ]] || { echo "Production retired on this host; use the primary server." >&2; exit 1; }
 printf '%s\n' 'Check https://dashboard.plaid.com/ for FREE Trial status and remaining Items.' 'Do not continue on a paid plan. Folio cannot independently check billing.'
 read -rp 'Type FREE TRIAL to confirm: ' confirmation
 [[ "$confirmation" == 'FREE TRIAL' ]] || exit 1
