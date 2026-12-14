@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Folio encrypted backup
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Persistent=true
+Unit=folio-backup.service
+
+[Install]
+WantedBy=timers.target

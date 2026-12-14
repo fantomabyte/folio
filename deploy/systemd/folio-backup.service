@@ -1,0 +1,11 @@
+[Unit]
+Description=Folio verified encrypted live workspace backup
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Projects/folio
+ExecStart=%h/Projects/folio/.venv/bin/python scheduled_backup.py --keep 14
+LoadCredentialEncrypted=folio-backup-passphrase:%h/.config/folio/folio-backup-passphrase.cred
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=10min

@@ -27,7 +27,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.3.0', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.3.2', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -244,4 +244,18 @@ install(app, db, init, lambda: SANDBOX, lambda: DB, lambda: LIVE)
 
 if __name__=='__main__':
     import uvicorn
-    init(); uvicorn.run(app,host='127.0.0.1',port=8768,access_log=False)
+    from threading import Event, Thread
+    from plaid_sync import automatic_interval, automatic_job, run_scheduler
+    init()
+    minutes = automatic_interval()
+    stop = Event()
+    worker = None
+    if minutes and (LIVE or SANDBOX):
+        worker = Thread(target=run_scheduler, args=(stop, minutes, lambda: automatic_job(db, DB, init, live=LIVE, sandbox=SANDBOX)), daemon=True, name='folio-sync')
+        worker.start()
+    try:
+        uvicorn.run(app,host='127.0.0.1',port=8768,access_log=False)
+    finally:
+        stop.set()
+        if worker is not None:
+            worker.join(timeout=2)
