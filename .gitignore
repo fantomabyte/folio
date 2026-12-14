@@ -1,0 +1,30 @@
+# Credentials and secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+
+# Financial data
+data/
+backups/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.csv
+*.ods
+*.xlsx
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Development
+node_modules/
+dist/
+.vscode/
+.idea/

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Folio is a privacy-focused,
+self-hosted personal finance management application.">
+<title>Folio | Personal Finance</title>
+<style>
+:root {
+    color-scheme: dark;
+    --bg: #0d141c;
+    --panel: #131e2a;
+    --border: #263746;
+    --text: #e7eff7;
+    --muted: #a5b6c7;
+    --accent: #65e2b3;
+}
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.7 system-ui, sans-serif;
+}
+main, header, footer {
+    max-width: 1050px;
+    margin: auto;
+    padding: 28px;
+}
+header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 20px;
+}
+.logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 28px;
+    font-weight: 750;
+}
+.mark {
+    background: var(--accent);
+    color: #102a22;
+    border-radius: 12px;
+    padding: 3px 15px;
+}
+nav a { margin-left: 18px; }
+a { color: var(--accent); }
+.hero { padding: 65px 0; }
+.eyebrow {
+    color: var(--accent);
+    font-size: 12px;
+    letter-spacing: 3px;
+    font-weight: 700;
+}
+h1 {
+    font-size: clamp(42px, 7vw, 76px);
+    line-height: 1.1;
+    letter-spacing: -3px;
+    margin: 20px 0;
+}
+h2 { font-size: 26px; }
+h3 { margin-top: 0; }
+p { color: var(--muted); }
+.hero p { max-width: 650px; font-size: 19px; }
+.status {
+    display: inline-block;
+    padding: 6px 15px;
+    border: 1px solid var(--border);
+    border-radius: 30px;
+    font-size: 13px;
+    color: var(--accent);
+}
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 18px;
+}
+.card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 25px;
+}
+section { margin-bottom: 55px; }
+footer {
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 13px;
+}
+</style>
+</head>
+<body>
+<header>
+    <div class="logo"><span class="mark">F</span> folio</div>
+    <nav>
+        <a href="#privacy">Privacy</a>
+        <a href="https://github.com/fantomabyte/folio">GitHub</a>
+    </nav>
+</header>
+<main>
+    <section class="hero">
+        <div class="eyebrow">SELF-HOSTED PERSONAL FINANCE</div>
+        <h1>Your money.<br>Your data.<br>Your control.</h1>
+        <p>Folio is a private financial workspace designed
+        to help individuals manage their accounts, spending,
+        bills, budgets and personal wealth.</p>
+        <span class="status">Currently in development</span>
+    </section>
+    <section>
+        <h2>One financial workspace</h2>
+        <div class="grid">
+            <div class="card">
+                <h3>Connected Accounts</h3>
+                <p>Read-only financial account aggregation
+                and synchronization through Plaid.</p>
+            </div>
+            <div class="card">
+                <h3>Transaction Management</h3>
+                <p>Manage spending with custom categories,
+                tags, notes and transaction rules.</p>
+            </div>
+            <div class="card">
+                <h3>Bills and Budgets</h3>
+                <p>Track recurring expenses, subscriptions,
+                savings goals and spending allocations.</p>
+            </div>
+            <div class="card">
+                <h3>Financial Insights</h3>
+                <p>Understand cash flow, assets,
+                liabilities and net worth.</p>
+            </div>
+        </div>
+    </section>
+    <section id="privacy">
+        <h2>Privacy and security</h2>
+        <div class="card">
+            <p>Folio is designed as a self-hosted application
+            for individual use. This public informational
+            website does not provide access to financial
+            accounts or collect financial information.</p>
+            <p>The application uses Plaid for authorized,
+            read-only financial data access. Folio does not
+            initiate payments or transfer funds.</p>
+            <p>Financial records are stored on infrastructure
+            controlled by the application operator. Folio
+            is not designed to sell personal financial data
+            or use it for advertising.</p>
+            <p>Bank authentication is handled through Plaid.
+            Folio does not directly collect bank login
+            credentials.</p>
+        </div>
+    </section>
+    <section>
+        <h2>About the project</h2>
+        <p>Folio is an independent personal software project
+        under active development by fantomabyte.</p>
+        <p>Project information and inquiries are available
+        through the
+        <a href="https://github.com/fantomabyte/folio">
+        GitHub repository</a>.</p>
+    </section>
+</main>
+<footer>
+    Folio &middot; A fantomabyte project
+</footer>
+</body>
+</html>
