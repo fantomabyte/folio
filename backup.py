@@ -3,6 +3,7 @@ import argparse
 import getpass
 import io
 import os
+import re
 import sqlite3
 import stat
 import sys
@@ -18,6 +19,7 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 ROOT = Path(__file__).resolve().parent
 FILES = ('.env.live', 'data/plaid-production.key', 'data/plaid-live.sqlite3')
+REVIEW_FILE = re.compile(r'data/imports/(?:rocketmoney\.csv|account-map(?:-v[0-9]+)?\.json|migration-(?:preview|review|decisions)(?:-v[0-9]+)?\.json)\Z')
 MAGIC = b'FOLIO-BACKUP-1\x00'
 MAX_SIZE = 256 * 1024 * 1024
 
@@ -35,8 +37,14 @@ def private_file(path):
     return path
 
 
+def valid_names(names):
+    names = list(names)
+    return (len(names) == len(set(names)) and set(FILES).issubset(names)
+            and all(n in FILES or REVIEW_FILE.fullmatch(n) for n in names))
+
+
 def validate(files):
-    if set(files) != set(FILES) or not files['.env.live']:
+    if not valid_names(files) or not files['.env.live']:
         raise ValueError('Incomplete recovery bundle')
     box = Fernet(files['data/plaid-production.key'])
     with closing(sqlite3.connect(':memory:')) as c:
@@ -76,6 +84,16 @@ def snapshot(root):
     finally:
         src.close()
         dst.close()
+    imports = root / 'data' / 'imports'
+    if imports.exists() or imports.is_symlink():
+        if imports.is_symlink() or not imports.is_dir() or imports.stat().st_mode & 0o077:
+            raise ValueError('Private import directory required')
+        for path in sorted(imports.iterdir()):
+            name = 'data/imports/' + path.name
+            if REVIEW_FILE.fullmatch(name):
+                files[name] = private_file(path).read_bytes()
+    if sum(map(len, files.values())) > MAX_SIZE:
+        raise ValueError('Backup exceeds size limit')
     validate(files)
     return files
 
@@ -87,7 +105,9 @@ def encrypt(files, password):
         raise ValueError('Backup exceeds size limit')
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, 'w', compression=zipfile.ZIP_DEFLATED) as z:
-        for name in FILES:
+        if not valid_names(files):
+            raise ValueError('Unexpected backup files')
+        for name in sorted(files):
             z.writestr(name, files[name])
     salt, nonce = os.urandom(16), os.urandom(12)
     header = MAGIC + salt + nonce
@@ -106,9 +126,9 @@ def decrypt(payload, password):
         raise ValueError('Incorrect passphrase or damaged backup') from None
     with zipfile.ZipFile(io.BytesIO(plain)) as z:
         info = z.infolist()
-        if sorted(x.filename for x in info) != sorted(FILES) or sum(x.file_size for x in info) > MAX_SIZE:
+        if not valid_names(x.filename for x in info) or sum(x.file_size for x in info) > MAX_SIZE:
             raise ValueError('Unexpected recovery bundle contents')
-        files = {name: z.read(name) for name in FILES}
+        files = {x.filename: z.read(x) for x in info}
     return files, validate(files)
 
 
@@ -136,8 +156,10 @@ def restore(files, target):
     validate(files)
     target.mkdir(mode=0o700, parents=False, exist_ok=False)
     (target / 'data').mkdir(mode=0o700)
-    for name in FILES:
-        write_new(target / name, files[name])
+    if any(REVIEW_FILE.fullmatch(name) for name in files):
+        (target / 'data' / 'imports').mkdir(mode=0o700)
+    for name, content in files.items():
+        write_new(target / name, content)
 
 
 def main():

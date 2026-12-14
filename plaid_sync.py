@@ -220,6 +220,8 @@ def sync(db, dbpath, item_id):
                     if local: count['removed']+=c.execute('INSERT OR IGNORE INTO plaid_removed VALUES(?)',(local[0],)).rowcount
             count['backfill_pending']=c.execute("SELECT COUNT(*) FROM plaid_backfill_review WHERE item_id=? AND status='held'",(item_id,)).fetchone()[0]
             c.execute('UPDATE plaid_items SET cursor=?,synced_at=CURRENT_TIMESTAMP WHERE item_id=?',(cursor,item_id))
+            from amazon_orders import after_sync
+            after_sync(c)
         return count
 
 

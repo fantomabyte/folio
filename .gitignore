@@ -46,3 +46,6 @@ __pycache__/
 *.ods
 *.xlsx
 *.zip
+
+# Cached merchant logos
+/static/merchant/cache/

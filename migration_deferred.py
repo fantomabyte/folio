@@ -229,6 +229,8 @@ def apply(root, mapping, report, review, decisions, confirmation, directory, pas
 
 
 def main():
+    if (ROOT / 'data' / '.production-retired').exists():
+        raise SystemExit('Production retired on this host; use the primary server.')
     os.umask(0o077)
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('action', choices=('plan','apply'))

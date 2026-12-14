@@ -18,12 +18,16 @@ with socket.socket() as s:
     except OSError: raise SystemExit('Stop Folio before upgrading (port 8768 is in use)')
 PY
 # Never let the scheduler race a code upgrade or retention operation.
-systemctl --user show-environment >/dev/null || { echo "Cannot verify user backup services are stopped" >&2; exit 1; }
-for unit in folio-backup.timer folio-backup.service; do
-  if systemctl --user is-active --quiet "$unit"; then
-    echo "Stop $unit before upgrading" >&2; exit 1
-  fi
-done
+if systemctl cat folio.service >/dev/null 2>&1; then
+  for unit in folio.service folio-backup.timer folio-backup.service; do
+    if systemctl is-active --quiet "$unit"; then echo "Stop $unit before upgrading" >&2; exit 1; fi
+  done
+else
+  systemctl --user show-environment >/dev/null || { echo "Cannot verify user backup services are stopped" >&2; exit 1; }
+  for unit in folio-backup.timer folio-backup.service; do
+    if systemctl --user is-active --quiet "$unit"; then echo "Stop $unit before upgrading" >&2; exit 1; fi
+  done
+fi
 if ! git diff --quiet HEAD "$commit" -- requirements.txt; then
   echo 'Dependencies changed. Review release instructions and upgrade dependencies manually.' >&2; exit 1
 fi
