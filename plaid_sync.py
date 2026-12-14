@@ -1,6 +1,6 @@
 """Read-only Plaid adapter with explicit Trial opt-in. No money movement endpoints."""
-import json, os, re, threading, logging
-from datetime import date
+import json, os, re, threading, logging, hashlib
+from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -50,6 +50,100 @@ def ensure_schema(c):
     c.execute('CREATE TABLE IF NOT EXISTS plaid_accounts(item_id TEXT NOT NULL REFERENCES plaid_items(item_id), provider_id TEXT NOT NULL, local_id INTEGER UNIQUE NOT NULL REFERENCES accounts(id), PRIMARY KEY(item_id,provider_id))')
     c.execute('CREATE TABLE IF NOT EXISTS plaid_removed(tx_id INTEGER PRIMARY KEY REFERENCES transactions(id))')
     c.execute('CREATE TABLE IF NOT EXISTS plaid_sync_status(item_id TEXT PRIMARY KEY REFERENCES plaid_items(item_id), attempted_at TEXT NOT NULL, error_code TEXT)')
+    # Holds are not transactions: they are excluded from balances and spending reports.
+    c.execute('''CREATE TABLE IF NOT EXISTS plaid_backfill_review(
+        external_key TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES plaid_items(item_id),
+        account_id INTEGER NOT NULL REFERENCES accounts(id), posted TEXT NOT NULL,
+        merchant TEXT NOT NULL, amount INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('held','removed','unavailable')),
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)''')
+    c.execute('CREATE INDEX IF NOT EXISTS plaid_backfill_item_status ON plaid_backfill_review(item_id,status)')
+    c.execute('''CREATE TABLE IF NOT EXISTS plaid_backfill_resolution(
+        external_key TEXT PRIMARY KEY, tx_id INTEGER NOT NULL REFERENCES transactions(id),
+        action TEXT NOT NULL CHECK(action IN ('separate','link')),
+        original_account INTEGER, original_posted TEXT, before_json TEXT,
+        held_json TEXT NOT NULL, after_json TEXT NOT NULL,
+        resolved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)''')
+
+
+def historical_cutoffs(c):
+    # Include deferred Rocket Money history, not only inserted transactions.
+    # Otherwise a late Plaid backfill could preempt a deferred source row.
+    query = "SELECT account_id,posted FROM transactions WHERE substr(external_key,1,3)='rm:' UNION ALL SELECT original_account,original_posted FROM plaid_backfill_resolution WHERE action='link'"
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rm_sources'").fetchone():
+        query += " UNION ALL SELECT json_extract(s.source_json,'$.target_id'), MAX(json_extract(s.source_json,'$.posted'), json_extract(s.source_json,'$.original_date')) FROM rm_sources s JOIN rm_batch b ON b.id=s.batch_id WHERE b.status='applied' AND json_extract(s.source_json,'$.target_id') IS NOT NULL"
+    return {r[0]: (date.fromisoformat(r[1]) + timedelta(days=3)).isoformat()
+            for r in c.execute('SELECT account_id,MAX(posted) FROM ('+query+') GROUP BY account_id')}
+
+
+def hold_backfill(c, item_id, values):
+    account_id, posted, merchant, amount, key = values
+    c.execute("""INSERT INTO plaid_backfill_review(external_key,item_id,account_id,posted,merchant,amount,status)
+        VALUES(?,?,?,?,?,?,'held') ON CONFLICT(external_key) DO UPDATE SET
+        account_id=excluded.account_id,posted=excluded.posted,merchant=excluded.merchant,
+        amount=excluded.amount,status='held',updated_at=CURRENT_TIMESTAMP""",
+        (key,item_id,account_id,posted,merchant,amount))
+
+def review_digest(row):
+    return hashlib.sha256(json.dumps(dict(row), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def review_candidates(c, held):
+    return [dict(r) for r in c.execute("""SELECT t.* FROM transactions t
+        WHERE t.account_id=? AND t.posted=? AND t.amount=?
+        AND substr(t.external_key,1,3)='rm:'
+        AND t.merchant=? COLLATE NOCASE
+        AND NOT EXISTS(SELECT 1 FROM plaid_removed p WHERE p.tx_id=t.id)
+        ORDER BY t.id LIMIT 21""", (held['account_id'],held['posted'],held['amount'],held['merchant']))]
+
+
+def next_backfill(c):
+    held=c.execute("SELECT * FROM plaid_backfill_review WHERE status='held' ORDER BY posted,external_key LIMIT 1").fetchone()
+    if held is None: return {'pending':0,'record':None,'candidates':[]}
+    candidates=review_candidates(c,held)
+    return {'pending':c.execute("SELECT COUNT(*) FROM plaid_backfill_review WHERE status='held'").fetchone()[0],
+            'record':dict(held), 'revision':review_digest(held),
+            'candidates':[dict(r,revision=review_digest(r)) for r in candidates[:20]],
+            'truncated':len(candidates)>20}
+
+
+class BackfillDecision(BaseModel):
+    external_key: str = Field(min_length=1,max_length=1024)
+    revision: str = Field(min_length=64,max_length=64)
+    action: str
+    target_id: int | None = None
+    target_revision: str | None = None
+
+
+def resolve_backfill(c, decision):
+    # Caller holds the sync lock and a SQLite write transaction.
+    held=c.execute("SELECT * FROM plaid_backfill_review WHERE external_key=? AND status='held'",(decision.external_key,)).fetchone()
+    if held is None or review_digest(held)!=decision.revision:
+        raise HTTPException(409,'Review record changed; refresh and review again')
+    if c.execute('SELECT 1 FROM transactions WHERE external_key=?',(decision.external_key,)).fetchone():
+        raise HTTPException(409,'Bank transaction already exists')
+    if c.execute('SELECT 1 FROM plaid_backfill_resolution WHERE external_key=?',(decision.external_key,)).fetchone():
+        raise HTTPException(409,'Already resolved')
+    old=None
+    if decision.action=='link':
+        old=next((r for r in review_candidates(c,held) if r['id']==decision.target_id),None)
+        if old is None or review_digest(old)!=decision.target_revision:
+            raise HTTPException(409,'Historical candidate changed or is not an exact match')
+        txid=old['id']
+        # Preserve the local transaction ID and all user metadata. Subsequent sync uses the provider key.
+        c.execute('UPDATE transactions SET external_key=?,merchant=? WHERE id=?',(held['external_key'],held['merchant'],txid))
+    elif decision.action=='separate' and decision.target_id is None and decision.target_revision is None:
+        txid=c.execute('INSERT INTO transactions(account_id,posted,merchant,amount,external_key) VALUES(?,?,?,?,?)',
+                        tuple(held[k] for k in ('account_id','posted','merchant','amount','external_key'))).lastrowid
+    else:
+        raise HTTPException(422,'Invalid review action')
+    after=c.execute('SELECT * FROM transactions WHERE id=?',(txid,)).fetchone()
+    c.execute('INSERT INTO plaid_backfill_resolution(external_key,tx_id,action,original_account,original_posted,before_json,held_json,after_json) VALUES(?,?,?,?,?,?,?,?)',
+              (held['external_key'],txid,decision.action,old['account_id'] if old else None,old['posted'] if old else None,
+               json.dumps(old,ensure_ascii=False) if old else None,json.dumps(dict(held),ensure_ascii=False),json.dumps(dict(after),ensure_ascii=False)))
+    c.execute('DELETE FROM plaid_backfill_review WHERE external_key=?',(held['external_key'],))
+    return {'resolved':True,'tx_id':txid,'action':decision.action}
+
 
 def cents(value):
     return int((Decimal(str(value))*100).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
@@ -86,7 +180,7 @@ def sync(db, dbpath, item_id):
         except InvalidToken: raise HTTPException(500,'Cannot decrypt Plaid token; restore the original key') from None
         accounts=call('/accounts/get',access_token=token)['accounts']
         pages,cursor=collect(token,item['cursor'])
-        count={'added':0,'modified':0,'removed':0,'skipped':0,'accounts':0}
+        count={'added':0,'modified':0,'removed':0,'skipped':0,'accounts':0,'backfill_held':0,'backfill_pending':0}
         prefix='plaid:'+item_id+':'
         with db() as c:
             for a in accounts:
@@ -98,20 +192,33 @@ def sync(db, dbpath, item_id):
                 local=c.execute('SELECT id FROM accounts WHERE external_key=?',(key,)).fetchone()[0]
                 c.execute('INSERT OR IGNORE INTO plaid_accounts VALUES(?,?,?)',(item_id,provider,local)); count['accounts']+=1
             mappings=dict(c.execute('SELECT provider_id,local_id FROM plaid_accounts WHERE item_id=?',(item_id,)).fetchall())
+            cutoffs=historical_cutoffs(c)
             for page in pages:
                 for t in page['added']+page['modified']:
+                    key=prefix+t['transaction_id']
+                    held=c.execute('SELECT 1 FROM plaid_backfill_review WHERE external_key=?',(key,)).fetchone()
                     # Do not import pending charges; posted replacements are independent IDs.
                     if t.get('pending') or t.get('iso_currency_code')!='USD' or t['account_id'] not in mappings:
+                        if held:
+                            c.execute("UPDATE plaid_backfill_review SET status='unavailable',updated_at=CURRENT_TIMESTAMP WHERE external_key=?",(key,))
                         count['skipped']+=1; continue
-                    key=prefix+t['transaction_id']; old=c.execute('SELECT id FROM transactions WHERE external_key=?',(key,)).fetchone()
+                    old=c.execute('SELECT id FROM transactions WHERE external_key=?',(key,)).fetchone()
                     merchant=t.get('merchant_name') or t.get('name') or 'Unknown merchant'
                     values=(mappings[t['account_id']],date.fromisoformat(t['date']).isoformat(),merchant,-cents(t['amount']),key)
+                    if held and old:
+                        raise PlaidError('BACKFILL_ID_CONFLICT')
+                    if held or (not old and values[1] <= cutoffs.get(values[0], '')):
+                        hold_backfill(c,item_id,values)
+                        count['backfill_held']+=1; continue
                     c.execute('INSERT INTO transactions(account_id,posted,merchant,amount,external_key) VALUES(?,?,?,?,?) ON CONFLICT(external_key) DO UPDATE SET account_id=excluded.account_id,posted=excluded.posted,merchant=excluded.merchant,amount=excluded.amount',values)
                     local=c.execute('SELECT id FROM transactions WHERE external_key=?',(key,)).fetchone()[0]
                     c.execute('DELETE FROM plaid_removed WHERE tx_id=?',(local,)); count['modified' if old else 'added']+=1
                 for t in page['removed']:
-                    local=c.execute('SELECT id FROM transactions WHERE external_key=?',(prefix+t['transaction_id'],)).fetchone()
+                    key=prefix+t['transaction_id']
+                    c.execute("UPDATE plaid_backfill_review SET status='removed',updated_at=CURRENT_TIMESTAMP WHERE external_key=?",(key,))
+                    local=c.execute('SELECT id FROM transactions WHERE external_key=?',(key,)).fetchone()
                     if local: count['removed']+=c.execute('INSERT OR IGNORE INTO plaid_removed VALUES(?)',(local[0],)).rowcount
+            count['backfill_pending']=c.execute("SELECT COUNT(*) FROM plaid_backfill_review WHERE item_id=? AND status='held'",(item_id,)).fetchone()[0]
             c.execute('UPDATE plaid_items SET cursor=?,synced_at=CURRENT_TIMESTAMP WHERE item_id=?',(cursor,item_id))
         return count
 
@@ -218,7 +325,19 @@ def install(app, db, init, sandbox, dbpath, live=lambda:False):
     def status():
         if not (sandbox() or live()): return {'sandbox':False,'live':False,'configured':False,'items':[]}
         init()
-        with db() as c: return {'sandbox':sandbox(),'live':live(),'configured':configured(),'auto_sync_minutes':automatic_interval(),'items':[dict(r) for r in c.execute('SELECT i.item_id,i.institution,i.synced_at,s.attempted_at,s.error_code FROM plaid_items i LEFT JOIN plaid_sync_status s ON i.item_id=s.item_id ORDER BY i.institution') ]}
+        with db() as c: return {'sandbox':sandbox(),'live':live(),'configured':configured(),'auto_sync_minutes':automatic_interval(),'items':[dict(r) for r in c.execute("SELECT i.item_id,i.institution,i.synced_at,s.attempted_at,s.error_code,(SELECT COUNT(*) FROM plaid_backfill_review b WHERE b.item_id=i.item_id AND b.status='held') AS backfill_pending FROM plaid_items i LEFT JOIN plaid_sync_status s ON i.item_id=s.item_id ORDER BY i.institution") ]}
+    @app.get('/api/plaid/backfill/next')
+    def backfill_next():
+        if not (sandbox() or live()): raise HTTPException(403,'Start a dedicated Plaid workspace')
+        init()
+        with db() as c: return next_backfill(c)
+    @app.post('/api/plaid/backfill/resolve')
+    def backfill_resolve(decision:BackfillDecision):
+        if not (sandbox() or live()): raise HTTPException(403,'Start a dedicated Plaid workspace')
+        init()
+        with LOCK, db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            return resolve_backfill(c,decision)
     @app.post('/api/plaid/link')
     def link():
         require()
