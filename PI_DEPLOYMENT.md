@@ -16,7 +16,7 @@ replica. No additional Plaid Items are created. Never run two live instances.
   SSH intercepts the connection and does not honor authorized_keys, replication
   fails closed. Use a verified LAN DNS name/IP for that SSH destination instead.
 - The checkout must not already exist at ~/Projects/folio on either Pi. Port
-  8768 and Tailscale Serve port 8443 must be free on the primary. Existing
+  8768 and Tailscale Serve port 8444 must be free on the primary. Existing
   services are not reset. Use existing approved tailnet ACLs/grants to limit
   access to your devices. Never enable Funnel or router port forwarding.
 - Confirm the existing Plaid account is on the free Trial, and retain the
@@ -53,7 +53,7 @@ storage, OS account and SSH access.
 
 ## Acceptance and operation
 
-Open the printed https://...ts.net:8443 URL on a Tailscale-connected device.
+Open the printed https://...ts.net:8444 URL on a Tailscale-connected device.
 Confirm a login challenge appears, sign in as `folio` with the existing Folio
 password, inspect transactions and balances, then edit a noncritical note and
 verify it persists. The app retains HTTP Basic authentication over TLS (no new
@@ -102,7 +102,7 @@ recovery directory using backup.py restore, inspect counts, and explicitly move
 the recovered workspace into a clean checkout. Avoid losing changes since the
 last backup. The secondary is manual disaster recovery, not automatic failover.
 To disable only the Folio Serve listener on the primary, use
-`sudo tailscale serve --https=8443 off`; do not reset other Serve services.
+`sudo tailscale serve --https=8444 off`; do not reset other Serve services.
 
 After merging/releasing v0.4.0, fetch the release on both Pis and switch to main
 only after stopping relevant services and confirming the release contains the

@@ -13,10 +13,10 @@ def configured_origin(value):
         if (u.scheme != 'https' or not u.hostname or not re.fullmatch(
                 r'[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\.ts\.net', u.hostname)
                 or u.username or u.password or u.path or u.query or u.fragment
-                or u.port not in (None, 8443) or value != 'https://' + u.netloc):
+                or u.port not in (None, 8443, 8444) or value != 'https://' + u.netloc):
             raise ValueError()
     except ValueError:
-        raise ValueError('FOLIO_HTTPS_ORIGIN must be an exact Tailscale HTTPS origin on port 8443 or 443') from None
+        raise ValueError('FOLIO_HTTPS_ORIGIN must be an exact Tailscale HTTPS origin on port 8443, 8444 or 443') from None
     return value
 
 

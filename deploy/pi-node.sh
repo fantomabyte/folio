@@ -70,8 +70,8 @@ done
 [[ -f "$CONFIG/replication_key" && -f "$CONFIG/replication_known_hosts" ]] || exit 1
 if ss -H -ltn 'sport = :8768' | grep -q .; then echo 'Port 8768 already in use.' >&2; exit 1; fi
 # Refuse to take over an existing Serve/Funnel listener. Leave all other ports untouched.
-sudo tailscale serve status --json | python3 -c 'import json,sys; x=json.load(sys.stdin) or {}; assert not any(str(k)=="8443" for k in (x.get("TCP") or {})); assert not any(str(k).endswith(":8443") for name in ("Web","AllowFunnel") for k in (x.get(name) or {})), "Port 8443 in use"'
-origin=$(tailscale status --json | .venv/bin/python -c 'import json,sys; from deployment_security import configured_origin; print(configured_origin("https://"+json.load(sys.stdin)["Self"]["DNSName"].rstrip(".")+":8443"))')
+sudo tailscale serve status --json | python3 -c 'import json,sys; x=json.load(sys.stdin) or {}; assert not any(str(k)=="8444" for k in (x.get("TCP") or {})); assert not any(str(k).endswith(":8444") for name in ("Web","AllowFunnel") for k in (x.get(name) or {})), "Port 8444 in use"'
+origin=$(tailscale status --json | .venv/bin/python -c 'import json,sys; from deployment_security import configured_origin; print(configured_origin("https://"+json.load(sys.stdin)["Self"]["DNSName"].rstrip(".")+":8444"))')
 # Restore includes the active private review documents; passphrase used once for restore and host-local credential.
 .venv/bin/python deploy/pi_restore.py "$bundle" --install-credential
 install -m 600 "$bundle" "$BACKUPS/$(basename "$bundle")"
@@ -124,5 +124,5 @@ EOF
 cp deploy/systemd/folio-backup.timer "$units/"
 sudo install -m 644 "$units/folio.service" "$units/folio-backup.service" "$units/folio-backup.timer" /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo tailscale serve --bg --https=8443 http://127.0.0.1:8768
+sudo tailscale serve --bg --https=8444 http://127.0.0.1:8768
 printf 'Prepared, not started. Private URL: %s\n' "$origin"

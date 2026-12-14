@@ -80,5 +80,5 @@ printf '%s\n' "$P" > "$marker"
 retired=1
 echo 'Fedora production retired. Do not remove the marker unless Pi production is stopped and data reconciled.'
 ssh -t "$P" 'bash "$HOME/Projects/folio/deploy/pi-node.sh" activate'
-origin=$(ssh "$P" 'tailscale status --json' | .venv/bin/python -c 'import json,sys; print("https://"+json.load(sys.stdin)["Self"]["DNSName"].rstrip(".")+":8443")')
+origin=$(ssh "$P" 'tailscale status --json' | .venv/bin/python -c 'import json,sys; print("https://"+json.load(sys.stdin)["Self"]["DNSName"].rstrip(".")+":8444")')
 printf 'Primary active, Fedora retired. Open %s and sign in as folio.\n' "$origin"
