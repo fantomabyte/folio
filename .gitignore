@@ -28,3 +28,21 @@ node_modules/
 dist/
 .vscode/
 .idea/
+
+# Folio private configuration and storage
+.env*
+!.env.example
+*.key
+*.pem
+*.sqlite*
+data/
+backups/
+secrets/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.csv
+*.ods
+*.xlsx
+*.zip
