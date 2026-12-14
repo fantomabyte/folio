@@ -58,7 +58,7 @@ def validate(files):
 
 
 def snapshot(root):
-    # Stop Folio before backup; SQLite backup also includes committed WAL data.
+    # SQLite backup includes committed WAL data; keep credentials/key stable during snapshot.
     root = Path(root)
     if (root / 'data').is_symlink():
         raise ValueError('Refusing symlinked data directory')
@@ -163,10 +163,10 @@ def main():
                 raise ValueError('Backup directory must be private (chmod 700)')
             files = snapshot(ROOT)
             data = encrypt(files, password)
-            _, stats = decrypt(data, password)
             filename = 'folio-live-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '.folio-backup'
             destination = directory / filename
             write_new(destination, data)
+            _, stats = decrypt(destination.read_bytes(), password)
             print('Encrypted backup:', destination)
         else:
             bundle = args.bundle.expanduser()

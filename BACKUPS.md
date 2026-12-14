@@ -40,7 +40,9 @@ Do not relink institutions simply to recover a local database.
 
 This tool backs up only the live workspace. Demo, manual and Sandbox workspaces
 are excluded. The archive is processed in memory and limited to 256 MiB of
-uncompressed input. It does not implement automatic backups, retention or
-unattended passphrase storage. The working database and configuration remain
+uncompressed input. The manual command does not perform automatic backups or retention. The working database and configuration remain
 unencrypted by the application; continue using full-disk encryption. Keep an
 independent copy of the encrypted backup and passphrase in separate locations.
+
+For optional daily automated backups and automatic-only retention, see
+OPERATIONS.md. The manual create, verify and restore commands remain unchanged.
