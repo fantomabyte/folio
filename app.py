@@ -30,7 +30,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.5.7', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.6.0', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -64,6 +64,8 @@ def init():
         ensure_finance_schema(c)
         from operations_health import ensure as ensure_health
         ensure_health(c)
+        from planning import ensure as ensure_planning
+        ensure_planning(c)
         if DEMO and not c.execute("SELECT 1 FROM meta WHERE key='demo_seeded'").fetchone():
             if c.execute('SELECT COUNT(*) FROM accounts').fetchone()[0]: raise RuntimeError('Refusing to seed a nonempty database')
             c.executemany('INSERT INTO accounts(name,institution,kind,balance) VALUES(?,?,?,?)', [('Everyday checking','Demo Bank','cash',385000),('Emergency savings','Demo Bank','cash',500000),('Rewards card','Demo Credit','credit',-146000),('Investment account','Demo Brokerage','investment',2465000),('Vehicle','Manual','asset',1800000),('Auto loan','Manual','liability',-640000)])
@@ -141,6 +143,7 @@ class Import(BaseModel):
 @app.get('/Recurring/')
 @app.get('/Reports/')
 @app.get('/Rules/')
+@app.get('/Planning/')
 @app.get('/Settings/')
 def home(): return FileResponse(ROOT/'static'/'index.html')
 app.mount('/static', StaticFiles(directory=ROOT/'static'),name='static')
@@ -311,6 +314,9 @@ import gmail_orders
 gmail_orders.install(app, db, init, lambda: LIVE)
 import operations_health
 operations_health.install(app,db,init,lambda: LIVE)
+import planning, planning_ods
+planning.install(app,db,init)
+planning_ods.install(app,db,init)
 
 if __name__=='__main__':
     import uvicorn
