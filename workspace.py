@@ -127,8 +127,10 @@ def install(app,db,init,rows,modes):
     @app.get('/api/transactions/page')
     def transaction_page(page:int=Query(1,ge=1),size:int=25,q:str=Query('',max_length=300),category:str=Query('',max_length=300),excluded:str='all',
                          account_id:int|None=Query(None,ge=1),sort:Literal['date','merchant','account','category','excluded','tags','notes','order','amount']='date',
-                         direction:Literal['asc','desc']='desc',transfers:bool=False):
+                         direction:Literal['asc','desc']='desc',transfers:bool=False,
+                         start:date|None=None,end:date|None=None,spending:bool=False):
         if size not in SIZES or excluded not in ('all','','budget','everything'): raise HTTPException(422,'Invalid page size or exclusion')
+        if start and end and start>end: raise HTTPException(422,'Start date must not follow end date')
         init()
         sql=JOIN
         args=[]
@@ -140,8 +142,15 @@ def install(app,db,init,rows,modes):
         if not transfers:
             sql+=" AND EXISTS (SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND lower(trim(e.category)) NOT IN (?,?,?,?))"
             args.extend(REGISTER_TRANSFERS)
-        if category: sql+=' AND EXISTS (SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND e.category=?)'; args.append(category)
-        if excluded!='all': sql+=' AND EXISTS (SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND e.ignored=?)'; args.append(excluded)
+        if start: sql+=' AND t.posted>=?'; args.append(start.isoformat())
+        if end: sql+=' AND t.posted<=?'; args.append(end.isoformat())
+        # All conditions must apply to the same allocation, not different parts of a split.
+        part=[]
+        if category: part.append('e.category=?'); args.append(category)
+        if excluded!='all': part.append('e.ignored=?'); args.append(excluded)
+        if spending:
+            part.append("e.amount<0 AND e.ignored='' AND lower(trim(e.category)) NOT IN ('internal transfer','internal transfers','credit card payment','savings transfer','savings transfers')")
+        if part: sql+=' AND EXISTS (SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND '+' AND '.join(part)+')'
         with db() as c:
             amazon_orders.ensure_schema(c)
             c.execute('BEGIN')
