@@ -62,6 +62,23 @@ class BillTests(unittest.TestCase):
         with m.db() as c:
             b.store(c,record);b.auto_liability(c,record)
             self.assertEqual(tuple(c.execute('SELECT amount,confirmed FROM pp_item').fetchone()),(12500,1))
+    def test_create_bill_from_verified_evidence(self):
+        self.evidence();body={'evidence':'e1','period':self.start,'name':'Water','category':'Utilities','account':2,'confirm':True}
+        self.assertEqual(self.client.post('/api/bill-intelligence/create-bill',json={**body,'confirm':False}).status_code,422)
+        self.assertEqual(self.client.post('/api/bill-intelligence/create-bill',json={**body,'name':' power '}).status_code,409)
+        res=self.client.post('/api/bill-intelligence/create-bill',json=body);self.assertEqual(res.status_code,200)
+        with m.db() as c:
+            self.assertEqual(tuple(c.execute('SELECT name,amount,confirmed,account FROM pp_item WHERE id=?',(res.json()['id'],)).fetchone()),('Water',12345,1,2))
+            self.assertEqual(c.execute("SELECT status FROM bi_evidence WHERE id='e1'").fetchone()[0],'applied')
+        self.assertEqual(self.client.post('/api/bill-intelligence/create-bill',json={**body,'name':'Duplicate'}).status_code,409)
+        with m.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM pp_item').fetchone()[0],2)
+    def test_create_bill_invalid_evidence_rolls_back(self):
+        self.evidence(due=(date.today()+timedelta(days=30)).isoformat())
+        body={'evidence':'e1','period':self.start,'name':'Water','category':'Utilities','account':2,'confirm':True}
+        self.assertEqual(self.client.post('/api/bill-intelligence/create-bill',json=body).status_code,409)
+        self.evidence(id='e2',source='plaid',detail='Statement balance, not unpaid amount')
+        self.assertEqual(self.client.post('/api/bill-intelligence/create-bill',json={**body,'evidence':'e2'}).status_code,409)
+        with m.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM pp_item').fetchone()[0],1)
     def test_live_sync_gate(self):
         self.assertEqual(self.client.post('/api/bill-intelligence/sync',json={'source':'plaid','enabled':True,'confirm_trial':True}).status_code,422)
         self.assertEqual(self.client.get('/Payments/').status_code,200)

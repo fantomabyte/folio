@@ -10,6 +10,7 @@ import splits
 VISIBLE = 'NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id)'
 JOIN = ' FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE '+VISIBLE
 COLS = """SELECT t.*,a.name account_name,
+ (SELECT s.suffix FROM plaid_card_suffix s WHERE s.external_key=t.external_key) card_suffix,
  (SELECT l.order_id FROM amazon_order_links l WHERE l.tx_id=t.id) amazon_order_id,
  EXISTS(SELECT 1 FROM amazon_order_links l WHERE l.tx_id=t.id AND
  (l.account_id<>t.account_id OR l.posted<>t.posted OR l.amount<>t.amount OR l.merchant<>t.merchant)) amazon_order_stale"""

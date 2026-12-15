@@ -33,6 +33,8 @@ def ensure_schema(c):
         c.execute(sql)
     if 'amount' not in {r[1] for r in c.execute('PRAGMA table_info(fm_rules)')}:
         c.execute('ALTER TABLE fm_rules ADD COLUMN amount INTEGER CHECK(amount>=0)')
+    if 'note' not in {r[1] for r in c.execute('PRAGMA table_info(fm_rules)')}:
+        c.execute("ALTER TABLE fm_rules ADD COLUMN note TEXT NOT NULL DEFAULT ''")
     from splits import ensure_schema as ensure_splits
     ensure_splits(c)
 
@@ -212,6 +214,7 @@ class Rule(BaseModel):
     ignored:Literal['','budget','everything']=''
     enabled:bool=True
     amount:int|None=Field(default=None,ge=0,le=100000000000,strict=True)
+    note:str=Field(default='',max_length=12000)
     apply_historical:bool=False
     preview_digest:str|None=Field(default=None,max_length=64)
 
@@ -219,7 +222,8 @@ class Rule(BaseModel):
 def clean_rule(v):
     r=v.model_dump();r['merchant']=r['merchant'].strip();r['category']=r['category'].strip()
     r['tags']=', '.join(dict.fromkeys(t.strip() for t in r['tags'].split(',') if t.strip()))
-    if not r['merchant'] or not (r['category'] or r['tags'] or r['ignored']): raise HTTPException(422,'Merchant and at least one action required')
+    r['note']=r['note'].strip()
+    if not r['merchant'] or not (r['category'] or r['tags'] or r['ignored'] or r['note']): raise HTTPException(422,'Merchant and at least one action required')
     return r
 
 
@@ -241,7 +245,7 @@ def apply_new_rule(c,txid):
 
 def apply_rule(c,r,t):
     before={k:t[k] for k in ('category','note','ignored','tags')}
-    after={**before,'category':r['category'] or before['category'],'tags':r['tags'],'ignored':r['ignored']}
+    after={**before,'category':r['category'] or before['category'],'tags':r['tags'],'ignored':r['ignored'],'note':r['note'] or before['note']}
     if after==before:return False
     c.execute('UPDATE transactions SET category=?,note=?,ignored=?,tags=? WHERE id=?',(*(after[k] for k in ('category','note','ignored','tags')),t['id']))
     c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(t['id'],json.dumps(before),json.dumps(after)))
@@ -253,11 +257,12 @@ def historical_plan(c,r):
         FROM transactions t WHERE NOT EXISTS (SELECT 1 FROM plaid_removed p WHERE p.tx_id=t.id) ORDER BY t.id""")
     matched=[t for t in ts if matches(r,t)]
     changed=[t for t in matched if not t['has_split'] and r['enabled'] and
-             (t['category']!=(r['category'] or t['category']) or t['tags']!=r['tags'] or t['ignored']!=r['ignored'])]
+             (t['category']!=(r['category'] or t['category']) or t['tags']!=r['tags'] or t['ignored']!=r['ignored'] or (r['note'] and t['note']!=r['note']))]
     signature={k:v for k,v in r.items() if k!='preview_digest'}
     digest=hashlib.sha256(json.dumps([signature,matched],sort_keys=True).encode()).hexdigest()
     return changed,{'historical_matches':len(matched),'historical_changes':len(changed),
                     'split_skipped':sum(t['has_split'] for t in matched),
+                    'notes_replaced':sum(bool(r['note'] and t['note'] and t['note']!=r['note']) for t in changed),
                     'previously_classified':sum(bool(t['category']!='Uncategorized' or t['tags'] or t['ignored']) for t in changed),
                     'digest':digest}
 
@@ -322,7 +327,7 @@ def install(app,db,init):
         return {'historical_matches':sum(matches(r,t) for t in ts),'historical_changes':0}
 
     def put_rule(v,id=None):
-        r=clean_rule(v);init();args=tuple(r[k] for k in ('merchant','direction','category','tags','ignored','enabled','amount'))
+        r=clean_rule(v);init();args=tuple(r[k] for k in ('merchant','direction','category','tags','ignored','enabled','amount','note'))
         with db() as c:
             c.execute('BEGIN IMMEDIATE')
             changed=[]
@@ -332,8 +337,8 @@ def install(app,db,init):
                 if not r['preview_digest'] or r['preview_digest']!=preview['digest']:
                     raise HTTPException(409,'Historical matches changed or were not previewed. Preview again before saving.')
             if id is None:
-                id=c.execute('INSERT INTO fm_rules(merchant,direction,category,tags,ignored,enabled,amount) VALUES(?,?,?,?,?,?,?)',args).lastrowid
-            elif not c.execute('UPDATE fm_rules SET merchant=?,direction=?,category=?,tags=?,ignored=?,enabled=?,amount=? WHERE id=?',(*args,id)).rowcount:
+                id=c.execute('INSERT INTO fm_rules(merchant,direction,category,tags,ignored,enabled,amount,note) VALUES(?,?,?,?,?,?,?,?)',args).lastrowid
+            elif not c.execute('UPDATE fm_rules SET merchant=?,direction=?,category=?,tags=?,ignored=?,enabled=?,amount=?,note=? WHERE id=?',(*args,id)).rowcount:
                 raise HTTPException(404,'Rule not found')
             count=sum(apply_rule(c,r,t) for t in changed)
         return {'id':id,'ok':True,'historical_changes':count}
