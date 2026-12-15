@@ -91,7 +91,7 @@ User=$U
 WorkingDirectory=$ROOT
 Environment=FOLIO_LIVE=1
 Environment=FOLIO_CONFIRM_FREE_TRIAL=YES
-Environment=FOLIO_AUTO_SYNC_MINUTES=360
+Environment=FOLIO_AUTO_SYNC_MINUTES=720
 Environment=FOLIO_HTTPS_ORIGIN=$origin
 ExecStart=/bin/bash $ROOT/deploy/serve-live.sh
 Restart=on-failure

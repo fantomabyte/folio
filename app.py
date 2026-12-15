@@ -3,6 +3,7 @@ import csv, io, os, sqlite3, hashlib, json, uuid, base64, secrets
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import Literal
 from contextlib import contextmanager
 from deployment_security import request_origin, configured_origin
 import splits
@@ -29,7 +30,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.5.3', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.5.4', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -188,6 +189,35 @@ def edit_tx(id:int,e:Edit):
         new=e.model_dump()
         if dict(old)!=new:
             c.execute('UPDATE transactions SET category=?,note=?,ignored=?,tags=? WHERE id=?',(e.category,e.note,e.ignored,e.tags,id))
+            c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(id,json.dumps(dict(old)),json.dumps(new)))
+    return {'ok':True}
+
+class QuickLabel(BaseModel):
+    field: Literal['category','tags']
+    expected: str = Field(max_length=12000)
+    value: str = Field(max_length=2000)
+
+@app.patch('/api/transactions/{id}/quick-label')
+def quick_label(id:int,v:QuickLabel):
+    init()
+    from workspace import catalog, tags_of
+    with db() as c:
+        c.execute('BEGIN IMMEDIATE')
+        old=c.execute('SELECT category,note,ignored,tags FROM transactions WHERE id=? AND NOT EXISTS (SELECT 1 FROM plaid_removed WHERE tx_id=?)',(id,id)).fetchone()
+        if old is None: raise HTTPException(404,'Transaction not found')
+        if splits.snapshot(c,id)['split']: raise HTTPException(409,'Use Edit split for allocated transactions')
+        if old[v.field]!=v.expected: raise HTTPException(409,'Label changed. Reload and retry.')
+        labels=catalog(c)
+        if v.field=='category':
+            value=v.value.strip()
+            if value not in labels['categories'] and value!=old['category']: raise HTTPException(422,'Select an existing category')
+        else:
+            values=list(dict.fromkeys(tags_of(v.value)))
+            if not set(values)<=set(labels['tags'])|set(tags_of(old['tags'])): raise HTTPException(422,'Select existing tags')
+            value=', '.join(values)
+        new=dict(old);new[v.field]=value
+        if new!=dict(old):
+            c.execute('UPDATE transactions SET '+v.field+'=? WHERE id=?',(value,id))
             c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(id,json.dumps(dict(old)),json.dumps(new)))
     return {'ok':True}
 
