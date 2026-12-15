@@ -61,6 +61,10 @@ except OSError: raise SystemExit(1)
 req=urllib.request.Request(url,headers={'Authorization':'Basic '+base64.b64encode(('folio:'+os.environ['FOLIO_LOCAL_PASSWORD']).encode()).decode()})
 with urllib.request.urlopen(req,timeout=8) as r: d=json.load(r)
 assert 'budgets' in d and 'forecast' in d
+if os.path.isfile('planning.py'):
+    req=urllib.request.Request('http://127.0.0.1:8768/api/planning',headers={'Authorization':'Basic '+base64.b64encode(('folio:'+os.environ['FOLIO_LOCAL_PASSWORD']).encode()).decode()})
+    with urllib.request.urlopen(req,timeout=8) as r: planning=json.load(r)
+    assert all(k in planning for k in ('periods','goals','debts','history'))
 print('Authenticated financial management health check passed.')
 PY
     then break; fi
