@@ -30,7 +30,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.6.0', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.6.1', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -66,6 +66,8 @@ def init():
         ensure_health(c)
         from planning import ensure as ensure_planning
         ensure_planning(c)
+        from bill_intelligence import ensure as ensure_bills
+        ensure_bills(c)
         if DEMO and not c.execute("SELECT 1 FROM meta WHERE key='demo_seeded'").fetchone():
             if c.execute('SELECT COUNT(*) FROM accounts').fetchone()[0]: raise RuntimeError('Refusing to seed a nonempty database')
             c.executemany('INSERT INTO accounts(name,institution,kind,balance) VALUES(?,?,?,?)', [('Everyday checking','Demo Bank','cash',385000),('Emergency savings','Demo Bank','cash',500000),('Rewards card','Demo Credit','credit',-146000),('Investment account','Demo Brokerage','investment',2465000),('Vehicle','Manual','asset',1800000),('Auto loan','Manual','liability',-640000)])
@@ -144,6 +146,7 @@ class Import(BaseModel):
 @app.get('/Reports/')
 @app.get('/Rules/')
 @app.get('/Planning/')
+@app.get('/Payments/')
 @app.get('/Settings/')
 def home(): return FileResponse(ROOT/'static'/'index.html')
 app.mount('/static', StaticFiles(directory=ROOT/'static'),name='static')
@@ -317,6 +320,8 @@ operations_health.install(app,db,init,lambda: LIVE)
 import planning, planning_ods
 planning.install(app,db,init)
 planning_ods.install(app,db,init)
+import bill_intelligence
+bill_intelligence.install(app,db,init,lambda:LIVE,lambda:DB)
 
 if __name__=='__main__':
     import uvicorn
@@ -337,6 +342,11 @@ if __name__=='__main__':
     if LIVE and gmail_orders.configured():
         gmail_worker = Thread(target=run_scheduler, args=(stop, 30, lambda: gmail_orders.background(db, init, LIVE)), daemon=True, name='folio-gmail')
         gmail_worker.start()
+    bill_workers=[]
+    if LIVE:
+        for source,interval in (('proton',30),('gmail',30),('plaid',1440)):
+            t=Thread(target=run_scheduler,args=(stop,interval,lambda source=source:bill_intelligence.background(db,init,lambda:DB,source)),daemon=True,name='folio-bills-'+source)
+            t.start();bill_workers.append(t)
     try:
         uvicorn.run(app,host='127.0.0.1',port=8768,access_log=False,proxy_headers=False)
     finally:
@@ -345,3 +355,4 @@ if __name__=='__main__':
             worker.join(timeout=2)
         if gmail_worker is not None:
             gmail_worker.join(timeout=2)
+        for t in bill_workers:t.join(timeout=2)
