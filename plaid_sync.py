@@ -50,6 +50,7 @@ def ensure_schema(c):
     c.execute('CREATE TABLE IF NOT EXISTS plaid_accounts(item_id TEXT NOT NULL REFERENCES plaid_items(item_id), provider_id TEXT NOT NULL, local_id INTEGER UNIQUE NOT NULL REFERENCES accounts(id), PRIMARY KEY(item_id,provider_id))')
     c.execute('CREATE TABLE IF NOT EXISTS plaid_removed(tx_id INTEGER PRIMARY KEY REFERENCES transactions(id))')
     c.execute('CREATE TABLE IF NOT EXISTS plaid_sync_status(item_id TEXT PRIMARY KEY REFERENCES plaid_items(item_id), attempted_at TEXT NOT NULL, error_code TEXT)')
+    c.execute('CREATE TABLE IF NOT EXISTS plaid_retry(item_id TEXT PRIMARY KEY REFERENCES plaid_items(item_id), failures INTEGER NOT NULL)')
     # Holds are not transactions: they are excluded from balances and spending reports.
     c.execute('''CREATE TABLE IF NOT EXISTS plaid_backfill_review(
         external_key TEXT PRIMARY KEY, item_id TEXT NOT NULL REFERENCES plaid_items(item_id),
@@ -266,9 +267,15 @@ def sync_recorded(db, dbpath, item_id):
             code = error_code(exc)
             with db() as c:
                 c.execute('UPDATE plaid_sync_status SET error_code=? WHERE item_id=?', (code, item_id))
+                from operations_health import record
+                record(c,'Plaid','error',code)
+                c.execute('INSERT INTO plaid_retry VALUES(?,1) ON CONFLICT(item_id) DO UPDATE SET failures=MIN(5,failures+1)',(item_id,))
             raise PlaidError(code) from None
         with db() as c:
             c.execute('UPDATE plaid_sync_status SET error_code=NULL WHERE item_id=?', (item_id,))
+            from operations_health import record
+            record(c,'Plaid','ok')
+            c.execute('DELETE FROM plaid_retry WHERE item_id=?',(item_id,))
         return result
 
 
@@ -277,13 +284,19 @@ def sync_all(db, dbpath, *, automatic=False):
     results = []
     with LOCK:
         with db() as c:
-            items = c.execute('SELECT i.item_id, i.synced_at, s.error_code FROM plaid_items i LEFT JOIN plaid_sync_status s ON i.item_id=s.item_id ORDER BY i.item_id').fetchall()
+            items = c.execute('SELECT i.item_id, i.synced_at, s.error_code, s.attempted_at FROM plaid_items i LEFT JOIN plaid_sync_status s ON i.item_id=s.item_id ORDER BY i.item_id').fetchall()
         for item in items:
             item_id = item['item_id']
             if automatic:
                 if item['error_code']:
-                    results.append({'item_id': item_id, 'status': 'paused'})
-                    continue
+                    retryable={'INTERNAL_SERVER_ERROR','INSTITUTION_DOWN','INSTITUTION_NOT_RESPONDING','RATE_LIMIT_EXCEEDED','PRODUCT_NOT_READY'}
+                    with db() as c:
+                        failures=c.execute('SELECT failures FROM plaid_retry WHERE item_id=?',(item_id,)).fetchone()
+                        wait=min(7*1440,max(720,automatic_interval())*2**max(0,(failures[0] if failures else 1)-1))
+                        due=c.execute("SELECT attempted_at <= datetime('now', ?) FROM plaid_sync_status WHERE item_id=?",(f'-{wait} minutes',item_id)).fetchone()[0]
+                    if item['error_code'] not in retryable or not due:
+                        results.append({'item_id': item_id, 'status': 'paused'})
+                        continue
                 # A recent successful manual sync already satisfies this interval.
                 with db() as c:
                     recent = c.execute("SELECT synced_at > datetime('now', ?) FROM plaid_items WHERE item_id=?", (f'-{automatic_interval()} minutes', item_id)).fetchone()[0]

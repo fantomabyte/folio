@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.utils import parseaddr
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit, unquote
+from urllib.parse import urlencode, urlsplit, unquote, parse_qs
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
 
@@ -28,6 +28,7 @@ PREVIEW_TOKEN = None
 PREVIEW_DEADLINE = 0
 MAX_RESPONSE = 8 * 1024 * 1024
 BATCH = 20
+PARSER_VERSION = 2
 OID = re.compile(r'(?<!\d)\d{3}-\d{7}-\d{7}(?!\d)')
 USD = r'\$\s*([0-9][0-9,]*\.\d{2})(?!\d)'
 CARD = re.compile(r'\b(?:visa|mastercard|amex|american express|discover|credit card|debit card)\s*(?:ending\s+(?:in\s+)?|[x*\u2022]{2,}\s*)(\d{4})\b', re.I)
@@ -147,9 +148,19 @@ class ProductHTML(HTMLParser):
             self.anchor=None
             try:
                 u=urlsplit(dict(attrs).get('href',''))
-                if u.scheme=='https' and u.hostname in ('amazon.com','www.amazon.com') and re.search(r'/(?:dp|gp/product)/[A-Z0-9]{10}(?:/|$)',unquote(u.path),re.I):
-                    self.anchor=[]
+                if u.scheme=='https' and u.hostname in ('amazon.com','www.amazon.com'):
+                    # Some templates wrap direct product links in Amazon tracking URLs.
+                    # Inspect only embedded URLs locally; never follow redirects or load images.
+                    candidates=[u]
+                    if u.path in ('/gp/r.html','/gp/redirect.html'):
+                        for key in ('U','url','redirect'):
+                            for value in parse_qs(u.query).get(key,[])[:1]:
+                                candidates.append(urlsplit(value))
+                    if any(v.scheme=='https' and v.hostname in ('amazon.com','www.amazon.com') and re.search(r'/(?:dp|gp/product)/[A-Z0-9]{10}(?:/|$)',unquote(v.path),re.I) for v in candidates):self.anchor=[]
             except ValueError:pass
+        if tag=='img' and self.anchor is not None:
+            alt=dict(attrs).get('alt','').strip()
+            if alt and not re.match(r'^(?:product image|image|amazon|item|photo)$',alt,re.I):self.anchor.append(alt+' ')
     def handle_endtag(self,tag):
         if tag in ('script','style','head'):
             self.hidden=max(0,self.hidden-1)
@@ -196,7 +207,7 @@ def parse_message(message, label):
         if mime=='text/plain':plain.append(body)
         else:
             parser=ProductHTML();parser.feed(body);html.append(''.join(parser.text));titles.extend(parser.products)
-    text='\n'.join(plain or html)
+    text='\n'.join(html + plain)
     combined=subject+'\n'+text
     ids=set(OID.findall(combined))
     # HTML sometimes provides the only explicit order ID.
@@ -213,7 +224,10 @@ def parse_message(message, label):
         try:return {amazon.amount_cents(v) for v in re.findall(pattern,text,re.I|re.M)}
         except ValueError:return set()
     actual=amounts(r'^\s*(?:Amount charged|Total charged|Card charged)\s*:?\s*'+USD+r'\s*$')
-    total=amounts(r'^\s*(?:Order total|Grand total|Shipment total)\s*:?\s*'+USD+r'\s*$')
+    total=amounts(r'(?<![\w])(?:Order total|Grand total|Shipment total)\s*:?\s*'+USD+r'(?![\d.])')
+    # Generic totals are review evidence only; never treat them as charged amounts.
+    if not actual and not total:
+        total=amounts(r'^\s*Total\s*:?\s*'+USD+r'\s*$')
     known=actual if len(actual)==1 else total if len(total)==1 and not actual else set()
     amount=next(iter(known)) if len(known)==1 else None
     masks=set(CARD.findall(text))
@@ -221,7 +235,7 @@ def parse_message(message, label):
     whole=bool(re.search(r'\b(?:all (?:the )?items (?:in your order )?have shipped|your (?:entire|complete) order has shipped|all items in your order have been shipped)\b',text,re.I))
     # Never infer a settled card amount from an order total or a shipment email alone.
     eligible=bool(kind=='shipment' and whole and len(actual)==1 and amount and items and mask and not COMPLEX.search(text) and (not total or total==actual) and not re.search(r'\b(?:cancelled|canceled|refunded|EUR|GBP|CAD|AUD)\b',text,re.I))
-    return {'order_id':next(iter(ids)),'event':kind,'day':received,'amount':amount,'items':items,'mask':mask,'eligible':int(eligible)},'parsed'
+    return {'order_id':next(iter(ids)),'event':kind,'day':received,'amount':amount,'items':items,'mask':mask,'eligible':int(eligible),'evidence':'charge' if len(actual)==1 else 'total' if amount else 'unknown'},'parsed'
 
 
 def ensure_schema(c):
@@ -230,6 +244,10 @@ def ensure_schema(c):
         message_key TEXT PRIMARY KEY, order_id TEXT, event TEXT NOT NULL, day TEXT,
         amount INTEGER, items TEXT NOT NULL DEFAULT '', mask TEXT NOT NULL DEFAULT '', eligible INTEGER NOT NULL DEFAULT 0)''')
     c.execute('CREATE INDEX IF NOT EXISTS gmail_amazon_order_idx ON gmail_amazon_events(order_id)')
+    # Separate metadata table keeps the original event schema compatible with code rollback.
+    c.execute('CREATE TABLE IF NOT EXISTS gmail_amazon_parser(message_key TEXT PRIMARY KEY, version INTEGER NOT NULL, evidence TEXT NOT NULL)')
+    c.execute('CREATE TABLE IF NOT EXISTS gmail_amazon_dismissed(order_id TEXT PRIMARY KEY)')
+    c.execute('CREATE INDEX IF NOT EXISTS gmail_amazon_amount_day_idx ON gmail_amazon_events(amount,day)')
 
 
 def get_meta(c,key,default=''):
@@ -246,17 +264,25 @@ def message_key(mid):return hashlib.sha256(mid.encode()).hexdigest()
 
 def persist(c, mid, parsed, outcome):
     key=message_key(mid)
-    if c.execute('SELECT 1 FROM gmail_amazon_events WHERE message_key=?',(key,)).fetchone():return False
+    previous=c.execute('SELECT * FROM gmail_amazon_events WHERE message_key=?',(key,)).fetchone()
+    version=c.execute('SELECT version FROM gmail_amazon_parser WHERE message_key=?',(key,)).fetchone()
+    if previous and version and version[0]>=PARSER_VERSION:return False
+    if previous:
+        # A failed reparse must not erase prior evidence (especially refund/cancellation flags).
+        if not parsed or previous['event'] in ('refund','cancelled') or (previous['order_id'] and previous['order_id']!=parsed['order_id']):
+            c.execute("INSERT INTO gmail_amazon_parser VALUES(?,?,'unknown') ON CONFLICT(message_key) DO UPDATE SET version=excluded.version",(key,PARSER_VERSION));return True
+        c.execute('DELETE FROM gmail_amazon_events WHERE message_key=?',(key,))
+    c.execute('INSERT INTO gmail_amazon_parser VALUES(?,?,?) ON CONFLICT(message_key) DO UPDATE SET version=excluded.version,evidence=excluded.evidence',(key,PARSER_VERSION,parsed.get('evidence','unknown') if parsed else 'unknown'))
     if not parsed:
         c.execute('INSERT INTO gmail_amazon_events(message_key,event) VALUES(?,?)',(key,outcome));return True
     o=parsed;oid=o['order_id']
-    c.execute('INSERT INTO gmail_amazon_events VALUES(?,?,?,?,?,?,?,?)',(key,oid,o['event'],o['day'],o['amount'],o['items'],o['mask'],o['eligible']))
+    c.execute('INSERT INTO gmail_amazon_events(message_key,order_id,event,day,amount,items,mask,eligible) VALUES(?,?,?,?,?,?,?,?)',(key,oid,o['event'],o['day'],o['amount'],o['items'],o['mask'],o['eligible']))
     existing=c.execute('SELECT * FROM amazon_orders WHERE order_id=?',(oid,)).fetchone()
     blocked=c.execute("SELECT 1 FROM gmail_amazon_events WHERE order_id=? AND event IN ('refund','cancelled')",(oid,)).fetchone()
     conflicts=c.execute("SELECT COUNT(DISTINCT CASE WHEN amount>0 THEN amount END),COUNT(DISTINCT NULLIF(mask,'')) FROM gmail_amazon_events WHERE order_id=?",(oid,)).fetchone()
     if existing:
         # Never overwrite CSV/manual records or re-enable manually unlinked orders.
-        if existing['source']=='gmail' and (blocked or max(conflicts)>1 or (o['eligible'] and (existing['amount']!=o['amount'] or existing['mask']!=o['mask'] or existing['items']!=o['items']))):
+        if existing['source']=='gmail' and (blocked or max(conflicts)>1 or (previous and previous['eligible'] and not o['eligible']) or (o['eligible'] and (existing['amount']!=o['amount'] or existing['mask']!=o['mask'] or existing['items']!=o['items']))):
             c.execute('UPDATE amazon_orders SET eligible=0 WHERE order_id=?',(oid,))
         return True
     return True
@@ -265,6 +291,7 @@ def promote(c):
     # Finish collecting the bounded batch before exposing any new orders to the bank matcher.
     candidates=c.execute("""SELECT e.* FROM gmail_amazon_events e WHERE e.eligible=1
         AND NOT EXISTS(SELECT 1 FROM amazon_orders a WHERE a.order_id=e.order_id)
+        AND NOT EXISTS(SELECT 1 FROM gmail_amazon_dismissed d WHERE d.order_id=e.order_id)
         AND NOT EXISTS(SELECT 1 FROM gmail_amazon_events x WHERE x.order_id=e.order_id AND (x.event IN ('refund','cancelled') OR (x.amount>0 AND x.amount<>e.amount) OR (x.mask<>'' AND x.mask<>e.mask) OR (x.eligible=1 AND x.items<>e.items)))
         ORDER BY e.day DESC,e.message_key""").fetchall()
     seen=set()
@@ -276,13 +303,51 @@ def promote(c):
         amazon.store(c,[order])
 
 
+def proposals(c, events):
+    """Group evidence by order; exact USD amount/date candidates are suggestions, not proof."""
+    groups={}
+    for e in events:
+        if e['order_id']:groups.setdefault(e['order_id'],[]).append(dict(e))
+    used=set(r[0] for r in c.execute('SELECT tx_id FROM amazon_order_links')) if amazon.exists(c) else set()
+    linked=set(r[0] for r in c.execute('SELECT order_id FROM amazon_order_links')) if amazon.exists(c) else set()
+    result=[]
+    for oid, group in groups.items():
+        if oid in linked:continue
+        amounts={e['amount'] for e in group if e['amount'] and e['event'] in ('order','shipment')}
+        blocked=any(e['event'] in ('refund','cancelled') for e in group)
+        items='; '.join(dict.fromkeys(e['items'] for e in group if e['items']))[:6000]
+        dates=[e['day'] for e in group if e['day'] and e['event'] in ('order','shipment')]
+        matches=[]
+        if not blocked and len(amounts)==1 and dates:
+            amount=next(iter(amounts));low=(date.fromisoformat(min(dates))-timedelta(days=1)).isoformat();high=(date.fromisoformat(max(dates))+timedelta(days=7)).isoformat()
+            masks={e['mask'] for e in group if e['mask']}
+            for t in c.execute("""SELECT t.id,t.posted,t.merchant,t.amount,a.name account_name FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE t.amount=? AND t.posted BETWEEN ? AND ? AND NOT EXISTS(SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id) AND (lower(trim(t.merchant)) LIKE 'amazon%' OR lower(trim(t.merchant)) LIKE 'amzn%') ORDER BY t.posted,t.id""",(-amount,low,high)):
+                suffix=re.search(r'\u2022(\d{4})$',t['account_name'])
+                if t['id'] not in used and amazon.retail(t['merchant']) and any(-1 <= (date.fromisoformat(t['posted'])-date.fromisoformat(d)).days <= 7 for d in dates) and (not masks or (len(masks)==1 and suffix and suffix.group(1) in masks)):matches.append(dict(t))
+        result.append({'order_id':oid,'day':min(dates) if dates else max(e['day'] or '' for e in group),'items':items,'amounts':sorted(amounts),'blocked':blocked,'candidates':matches[:20],'candidate_count':len(matches),'confidence':'probable' if len(matches)==1 else 'ambiguous' if matches else 'review'})
+    counts={}
+    for r in result:
+        for t in r['candidates']:counts[t['id']]=counts.get(t['id'],0)+1
+    for r in result:
+        if any(counts[t['id']]>1 for t in r['candidates']):r['confidence']='ambiguous'
+    return result
+
+
+def review_suggestions(c):
+    ids=[r[0] for r in c.execute("""SELECT e.order_id FROM gmail_amazon_events e WHERE e.order_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM gmail_amazon_dismissed d WHERE d.order_id=e.order_id) AND NOT EXISTS(SELECT 1 FROM amazon_order_links l WHERE l.order_id=e.order_id) GROUP BY e.order_id ORDER BY MAX(e.day) DESC LIMIT 50""")]
+    if not ids:return []
+    events=c.execute('SELECT * FROM gmail_amazon_events WHERE order_id IN ('+','.join('?' for _ in ids)+')',ids).fetchall()
+    return sorted(proposals(c,events),key=lambda r:r['day'],reverse=True)
+
+
 def preview(db, gmail):
     result={'scanned':0,'recognized':0,'new_order_ids':0,'high_confidence_messages':0,'review_only':0,'skipped':0}
-    seen=set()
+    seen=set(); parsed_events=[]
     for row in gmail.page('newer_than:30d',size=BATCH).get('messages',[]):
         parsed,outcome=parse_message(gmail.message(row['id']),gmail.label);result['scanned']+=1
         if not parsed:result['skipped']+=1;continue
         result['recognized']+=1
+        parsed_events.append(parsed)
         result['high_confidence_messages']+=parsed['eligible']
         result['review_only']+=1-parsed['eligible']
         oid=parsed['order_id']
@@ -291,6 +356,10 @@ def preview(db, gmail):
                 already=amazon.exists(c) and c.execute('SELECT 1 FROM amazon_orders WHERE order_id=?',(oid,)).fetchone()
             if not already:result['new_order_ids']+=1
             seen.add(oid)
+    result['amount_messages']=sum(bool(o['amount']) for o in parsed_events)
+    result['item_messages']=sum(bool(o['items']) for o in parsed_events)
+    with db() as c:
+        result['probable_orders']=sum(r['confidence']=='probable' for r in proposals(c,parsed_events))
     return result
 
 
@@ -299,7 +368,7 @@ def scan_page(db,gmail,query,cursor='',*,size=BATCH):
     for row in response.get('messages',[]):
         mid=row['id']
         with db() as c:
-            if c.execute('SELECT 1 FROM gmail_amazon_events WHERE message_key=?',(message_key(mid),)).fetchone():continue
+            if c.execute('SELECT 1 FROM gmail_amazon_events e JOIN gmail_amazon_parser p ON p.message_key=e.message_key WHERE e.message_key=? AND p.version>=?',(message_key(mid),PARSER_VERSION)).fetchone():continue
         parsed,outcome=parse_message(gmail.message(mid),gmail.label)
         with db() as c:
             c.execute('BEGIN IMMEDIATE')
@@ -314,6 +383,9 @@ def sync(db, init, gmail):
     with db() as c:
         ensure_schema(c)
         if get_meta(c,'enabled')!='1':raise GmailError('Enable Gmail sync after previewing messages.')
+        if get_meta(c,'parser_version')!=str(PARSER_VERSION):
+            for key in ('anchor','cursor','recent_anchor','recent_cursor','history_done'):set_meta(c,key,'')
+            set_meta(c,'parser_version',PARSER_VERSION)
         anchor=get_meta(c,'anchor')
         if not anchor:
             anchor=str(int(datetime.now(timezone.utc).timestamp()));set_meta(c,'anchor',anchor)
@@ -348,14 +420,17 @@ def sync(db, init, gmail):
 
 
 def status(db, live):
-    result={'configured':bool(live and configured()),'enabled':False,'history_complete':False,'processed':0,'review_count':0,'review':[],'last_success':'','error':'','last_result':{},'interval_minutes':30}
+    result={'configured':bool(live and configured()),'enabled':False,'history_complete':False,'processed':0,'review_count':0,'review':[],'suggestions':[],'last_success':'','error':'','last_result':{},'interval_minutes':30}
     with db() as c:
         if not c.execute("SELECT 1 FROM sqlite_master WHERE name='gmail_amazon_events'").fetchone():return result
+        ensure_schema(c)
         result.update(enabled=get_meta(c,'enabled')=='1',history_complete=get_meta(c,'history_done')=='1',last_success=get_meta(c,'last_success'),error=get_meta(c,'error'),last_result=json.loads(get_meta(c,'result','{}')))
         result['processed']=c.execute('SELECT COUNT(*) FROM gmail_amazon_events').fetchone()[0]
         query='''FROM gmail_amazon_events e WHERE e.order_id IS NOT NULL AND (e.event IN ('refund','cancelled') OR NOT EXISTS(SELECT 1 FROM amazon_order_links l WHERE l.order_id=e.order_id))'''
         result['review_count']=c.execute('SELECT COUNT(*) '+query).fetchone()[0]
         result['review']=[dict(r) for r in c.execute('SELECT e.order_id,e.event,e.day,e.amount,e.items,e.eligible '+query+' ORDER BY e.day DESC,e.order_id LIMIT 50')]
+        result['suggestions']=review_suggestions(c)
+        result['retry_after']=get_meta(c,'retry_after')
     return result
 
 
@@ -363,10 +438,18 @@ def run(db,init,live):
     if not live or not configured():return None
     if not LOCK.acquire(blocking=False):raise GmailError('An Amazon sync is already running.')
     try:
-        return sync(db,init,client())
+        result=sync(db,init,client())
+        with db() as c:
+            from operations_health import record
+            record(c,'Gmail','ok');set_meta(c,'failures',0);set_meta(c,'retry_after','')
+        return result
     except GmailError as exc:
         with db() as c:
             ensure_schema(c);set_meta(c,'error',str(exc))
+            from operations_health import record
+            record(c,'Gmail','error',str(exc))
+            failures=min(5,int(get_meta(c,'failures','0'))+1);set_meta(c,'failures',failures)
+            set_meta(c,'retry_after',(datetime.now(timezone.utc)+timedelta(minutes=min(360,30*2**(failures-1)))).isoformat(timespec='seconds'))
             # Expired pagination tokens can safely be reset; message hashes prevent duplicates.
             if 'HTTP 400' in str(exc):
                 set_meta(c,'cursor','');set_meta(c,'recent_cursor','')
@@ -379,8 +462,15 @@ def background(db,init,live):
     if not live or not configured():return
     with db() as c:
         if get_meta(c,'enabled')!='1':return
+        retry=get_meta(c,'retry_after')
+        if retry and retry>datetime.now(timezone.utc).isoformat(timespec='seconds'):return
     try:run(db,init,live)
     except GmailError:pass  # Status contains a sanitized error; retry at next scheduled interval.
+
+
+class Dismiss(BaseModel):
+    order_id: str
+    dismissed: bool=True
 
 
 class Enable(BaseModel):
@@ -393,6 +483,23 @@ def install(app,db,init,live):
     @app.get('/api/amazon/gmail/status')
     def get_status():
         init();return status(db,live())
+    @app.post('/api/amazon/gmail/dismiss')
+    def dismiss(v:Dismiss):
+        if not OID.fullmatch(v.order_id):raise HTTPException(422,'Invalid order ID')
+        init()
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE');ensure_schema(c)
+            if not c.execute('SELECT 1 FROM gmail_amazon_events WHERE order_id=?',(v.order_id,)).fetchone():raise HTTPException(404,'Order evidence not found')
+            if v.dismissed:
+                c.execute('INSERT OR IGNORE INTO gmail_amazon_dismissed VALUES(?)',(v.order_id,))
+                c.execute("UPDATE amazon_orders SET eligible=0 WHERE order_id=? AND source='gmail'",(v.order_id,))
+            else:c.execute('DELETE FROM gmail_amazon_dismissed WHERE order_id=?',(v.order_id,))
+        return {'ok':True}
+    @app.post('/api/amazon/gmail/restore-dismissed')
+    def restore_dismissed():
+        init()
+        with db() as c:
+            ensure_schema(c);return {'restored':c.execute('DELETE FROM gmail_amazon_dismissed').rowcount}
     @app.post('/api/amazon/gmail/preview')
     def get_preview():
         global PREVIEW_TOKEN, PREVIEW_DEADLINE
