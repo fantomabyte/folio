@@ -34,6 +34,30 @@ class PlaidTests(unittest.TestCase):
         with patch.object(p,'call',return_value={'link_token':'link-sandbox-fake'}) as call:
             self.assertEqual(self.post('link').json()['link_token'],'link-sandbox-fake')
             self.assertEqual(call.call_args.kwargs['products'],['transactions'])
+    def test_liabilities_consent_updates_existing_item_only(self):
+        with m.db() as c: before=tuple(c.execute('SELECT * FROM plaid_items').fetchone())
+        with patch.object(p,'call',return_value={'link_token':'link-sandbox-update'}) as call:
+            r=self.post('liabilities-consent/i1');self.assertEqual(r.status_code,200)
+            self.assertEqual(r.json(),{'link_token':'link-sandbox-update'})
+            self.assertEqual(call.call_count,1)
+            self.assertEqual(call.call_args.args,('/link/token/create',))
+            self.assertEqual(call.call_args.kwargs['access_token'],'access-sandbox-fake')
+            self.assertEqual(call.call_args.kwargs['additional_consented_products'],['liabilities'])
+            self.assertNotIn('products',call.call_args.kwargs)
+            self.assertNotIn('transactions',call.call_args.kwargs)
+        with m.db() as c:
+            self.assertEqual(tuple(c.execute('SELECT * FROM plaid_items').fetchone()),before)
+            self.assertEqual(c.execute('SELECT count(*) FROM plaid_items').fetchone()[0],1)
+    def test_liabilities_consent_missing_item_and_workspace(self):
+        with patch.object(p,'call') as call:
+            self.assertEqual(self.post('liabilities-consent/missing').status_code,404)
+            m.SANDBOX=False
+            self.assertEqual(self.post('liabilities-consent/i1').status_code,403)
+            call.assert_not_called()
+    def test_liabilities_consent_api_error(self):
+        with patch.object(p,'call',side_effect=p.PlaidError('PRODUCTS_NOT_SUPPORTED')):
+            r=self.post('liabilities-consent/i1');self.assertEqual(r.status_code,502)
+            self.assertEqual(r.json()['detail'],'Plaid: PRODUCTS_NOT_SUPPORTED')
     def test_exchange_encrypts_and_hides(self):
         self.assertEqual(self.post('exchange',{'public_token':'public-production-fake'}).status_code,422)
         with patch.object(p,'call',return_value={'item_id':'i2','access_token':'access-sandbox-secret'}):

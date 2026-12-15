@@ -368,6 +368,18 @@ def install(app, db, init, sandbox, dbpath, live=lambda:False):
                 if c.execute('SELECT COUNT(*) FROM plaid_items').fetchone()[0]>=10: raise HTTPException(409,'Local connection limit reached')
         r=safe(lambda:call('/link/token/create',client_name='Folio' if live() else 'Folio Sandbox',user={'client_user_id':'folio-local-'+mode()},products=['transactions'],country_codes=['US'],language='en',transactions={'days_requested':90}))
         return {'link_token':r['link_token']}
+    @app.post('/api/plaid/liabilities-consent/{item_id}')
+    def liabilities_consent(item_id: str):
+        require()
+        # Link update mode: never exchange a public token or create another Item.
+        with LOCK:
+            with db() as c:
+                row=c.execute('SELECT token FROM plaid_items WHERE item_id=?',(item_id,)).fetchone()
+            if row is None: raise HTTPException(404,'Existing institution not found')
+            token=cipher(dbpath()).decrypt(row['token']).decode()
+            if not token.startswith('access-'+mode()+'-'): raise HTTPException(409,'Wrong Plaid token environment')
+            r=safe(lambda:call('/link/token/create',client_name='Folio' if live() else 'Folio Sandbox',user={'client_user_id':'folio-local-'+mode()},access_token=token,additional_consented_products=['liabilities'],country_codes=['US'],language='en'))
+        return {'link_token':r['link_token']}
     @app.post('/api/plaid/exchange')
     def exchange(e:Exchange):
         require()
