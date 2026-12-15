@@ -28,7 +28,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.4.0', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.5.0', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -58,6 +58,8 @@ def init():
         c.executescript(SCHEMA)
         from plaid_sync import ensure_schema
         ensure_schema(c)
+        from finance import ensure_schema as ensure_finance_schema
+        ensure_finance_schema(c)
         if DEMO and not c.execute("SELECT 1 FROM meta WHERE key='demo_seeded'").fetchone():
             if c.execute('SELECT COUNT(*) FROM accounts').fetchone()[0]: raise RuntimeError('Refusing to seed a nonempty database')
             c.executemany('INSERT INTO accounts(name,institution,kind,balance) VALUES(?,?,?,?)', [('Everyday checking','Demo Bank','cash',385000),('Emergency savings','Demo Bank','cash',500000),('Rewards card','Demo Credit','credit',-146000),('Investment account','Demo Brokerage','investment',2465000),('Vehicle','Manual','asset',1800000),('Auto loan','Manual','liability',-640000)])
@@ -131,6 +133,10 @@ class Import(BaseModel):
 @app.get('/Transactions/')
 @app.get('/Accounts/')
 @app.get('/Bills/')
+@app.get('/Budgets/')
+@app.get('/Recurring/')
+@app.get('/Reports/')
+@app.get('/Rules/')
 @app.get('/Settings/')
 def home(): return FileResponse(ROOT/'static'/'index.html')
 app.mount('/static', StaticFiles(directory=ROOT/'static'),name='static')
@@ -254,6 +260,9 @@ from plaid_sync import install
 install(app, db, init, lambda: SANDBOX, lambda: DB, lambda: LIVE)
 from workspace import install as install_workspace
 install_workspace(app, db, init, rows, lambda: {'demo':DEMO,'sandbox':SANDBOX,'live':LIVE})
+
+from finance import install as install_finance
+install_finance(app, db, init)
 
 if __name__=='__main__':
     import uvicorn

@@ -213,6 +213,10 @@ def sync(db, dbpath, item_id):
                     c.execute('INSERT INTO transactions(account_id,posted,merchant,amount,external_key) VALUES(?,?,?,?,?) ON CONFLICT(external_key) DO UPDATE SET account_id=excluded.account_id,posted=excluded.posted,merchant=excluded.merchant,amount=excluded.amount',values)
                     local=c.execute('SELECT id FROM transactions WHERE external_key=?',(key,)).fetchone()[0]
                     c.execute('DELETE FROM plaid_removed WHERE tx_id=?',(local,)); count['modified' if old else 'added']+=1
+                    if not old:
+                        from finance import ensure_schema as ensure_finance_schema, apply_new_rule
+                        ensure_finance_schema(c)
+                        apply_new_rule(c,local)
                 for t in page['removed']:
                     key=prefix+t['transaction_id']
                     c.execute("UPDATE plaid_backfill_review SET status='removed',updated_at=CURRENT_TIMESTAMP WHERE external_key=?",(key,))
@@ -222,6 +226,9 @@ def sync(db, dbpath, item_id):
             c.execute('UPDATE plaid_items SET cursor=?,synced_at=CURRENT_TIMESTAMP WHERE item_id=?',(cursor,item_id))
             from amazon_orders import after_sync
             after_sync(c)
+            from finance import ensure_schema as ensure_finance_schema, capture
+            ensure_finance_schema(c)
+            capture(c)
         return count
 
 

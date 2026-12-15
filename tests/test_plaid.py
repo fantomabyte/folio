@@ -50,6 +50,15 @@ class PlaidTests(unittest.TestCase):
         self.assertEqual(call.call_args_list[1].kwargs['cursor'],'c1')
         self.assertEqual(len(self.txs()),1);self.assertEqual(self.txs()[0]['amount'],-1234)
         self.assertEqual(self.c.get('/api/state').json()['accounts'][0]['balance'],123456)
+    def test_finance_rule_and_snapshot_on_sync(self):
+        r=self.c.post('/api/finance/rule',json={'merchant':'Test shop','direction':'expense','category':'Shopping','tags':'auto'})
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(self.sync(page([TX]))[0].status_code,200)
+        t=self.txs()[0];self.assertEqual((t['category'],t['tags']),('Shopping','auto'))
+        self.assertEqual(self.c.get('/api/finance').json()['snapshots'][-1]['total'],123456)
+        self.c.patch('/api/transactions/'+str(t['id']),json={'category':'Groceries','note':'Keep','ignored':'','tags':'manual'})
+        self.assertEqual(self.sync(page(modified=[dict(TX,amount=13.50)]))[0].status_code,200)
+        t=self.txs()[0];self.assertEqual((t['category'],t['note'],t['tags']),('Groceries','Keep','manual'))
     def test_edits_survive_modification(self):
         self.sync(page([TX])); t=self.txs()[0]
         self.c.patch('/api/transactions/'+str(t['id']),json={'category':'Groceries','note':'Keep','ignored':'budget','tags':'home'})

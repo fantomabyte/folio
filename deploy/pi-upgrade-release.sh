@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Run on the primary as its normal SSH user. No changes to Tailscale or private data files.
+set -euo pipefail
+umask 077
+cd "$HOME/Projects/folio"
+[[ $# == 2 && $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $2 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Usage: bash pi-upgrade-release.sh OLD_TAG NEW_TAG'; exit 1; }
+[[ $EUID != 0 && -f .env.live && -f data/plaid-live.sqlite3 && ! -e data/.production-retired ]] || { echo 'Active primary required.'; exit 1; }
+[[ -z $(git status --porcelain) ]] || { echo 'Production working tree is not clean.'; exit 1; }
+for unit in folio.service folio-backup.timer; do systemctl is-active --quiet "$unit" || { echo "$unit is not active; investigate first."; exit 1; }; done
+git fetch origin refs/heads/main:refs/remotes/origin/main --tags
+old=$(git rev-parse HEAD)
+base=$(git rev-parse --verify "refs/tags/$1^{commit}")
+next=$(git rev-parse --verify "refs/tags/$2^{commit}")
+git merge-base --is-ancestor "$base" "$next"
+git merge-base --is-ancestor "$next" refs/remotes/origin/main
+[[ $old != "$next" ]] || { echo 'Already on requested release.'; exit 0; }
+# The original cutover may have an equivalent but differently hashed commit.
+git diff --quiet "$old" "$base" || { echo 'Production tree differs from old release; no upgrade performed.'; git diff --stat "$old" "$base"; exit 1; }
+git diff --quiet "$old" "$next" -- requirements.txt || { echo 'Dependencies changed; manual review required.'; exit 1; }
+if git ls-tree -r --name-only "$next" | grep -Ei '(^|/)(data|backups|secrets|\.venv)/|(^|/)\.env($|\.)|\.(key|pem|sqlite3?|db|ods|xlsx|csv|folio-backup)$'; then echo 'Target tracks possible private files; refusing upgrade.'; exit 1; fi
+root=$PWD; scratch=$(mktemp -d); paused=0; switched=0
+cleanup(){
+    rc=$?; trap - EXIT; set +e
+    if (( paused )); then
+        echo 'Upgrade interrupted; restoring previous application code and services. No database rollback attempted.' >&2
+        sudo systemctl stop folio.service
+        if (( switched )); then git switch --detach "$old" || { echo "Manual recovery required: git switch --detach $old" >&2; exit 1; }; fi
+        sudo systemctl start folio.service folio-backup.timer
+    fi
+    rm -rf -- "$scratch"
+    exit "$rc"
+}
+trap cleanup EXIT
+git archive "$next" | tar -xf - -C "$scratch"
+(cd "$scratch" && env -u FOLIO_LIVE -u FOLIO_SANDBOX -u FOLIO_DEMO -u FOLIO_DB -u FOLIO_AUTO_SYNC_MINUTES -u FOLIO_HTTPS_ORIGIN -u FOLIO_CONFIRM_FREE_TRIAL -u PLAID_CLIENT_ID -u PLAID_SECRET -u PLAID_PRODUCTION_SECRET -u FOLIO_LOCAL_PASSWORD "$root/.venv/bin/python" -m unittest discover -s tests -q)
+read -rp "Install $2 after a fresh verified and replicated backup? Type UPGRADE: " answer
+[[ $answer == UPGRADE ]] || exit 1
+sudo -v
+paused=1
+sudo systemctl stop folio-backup.timer folio.service
+# Let an already-running oneshot finish, or start a fresh backup after stopping the app.
+while systemctl is-active --quiet folio-backup.service || [[ $(systemctl show -p ActiveState --value folio-backup.service) == activating ]]; do sleep 2; done
+sudo systemctl start folio-backup.service
+[[ $(systemctl show -p Result --value folio-backup.service) == success ]]
+[[ $(systemctl show -p ExecMainStatus --value folio-backup.service) == 0 ]]
+# Preserve both the old commit and all ignored data. No resets, merges or reinstalls.
+git switch --detach "$next"
+switched=1
+sudo systemctl start folio.service
+set -a; source ./.env.live; set +a
+for i in {1..20}; do
+    if .venv/bin/python - <<'PY'
+import base64,json,os,urllib.error,urllib.request
+url='http://127.0.0.1:8768/api/finance'
+try:
+    urllib.request.urlopen(url,timeout=3)
+    raise SystemExit(1)
+except urllib.error.HTTPError as e:
+    if e.code!=401: raise SystemExit(1)
+except OSError: raise SystemExit(1)
+req=urllib.request.Request(url,headers={'Authorization':'Basic '+base64.b64encode(('folio:'+os.environ['FOLIO_LOCAL_PASSWORD']).encode()).decode()})
+with urllib.request.urlopen(req,timeout=8) as r: d=json.load(r)
+assert 'budgets' in d and 'forecast' in d
+print('Authenticated financial management health check passed.')
+PY
+    then break; fi
+    [[ $i != 20 ]] || { echo 'Health check failed.'; exit 1; }
+    sleep 2
+done
+sudo systemctl start folio-backup.timer
+systemctl is-active --quiet folio.service
+systemctl is-active --quiet folio-backup.timer
+paused=0
+printf 'Production upgraded to %s. Existing HTTPS URL and replication unchanged.\n' "$2"
