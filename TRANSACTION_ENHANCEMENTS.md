@@ -3,8 +3,8 @@
 ## Rules
 
 - Optional amount is an absolute dollar amount in the UI and integer cents in the API. Blank matches any amount. Direction determines income or expense. Enabled amount-specific matches take precedence over broad merchant rules; ties retain creation order.
-- Create Rule in the transaction editor prefills merchant, amount, direction, category, tags and exclusion from the current fields. Opening a rule or split does not save pending changes to the parent transaction.
-- Historical application is off by default. Checking it previews all matching visible transactions, including previously classified ones. Confirmation is required; the server rechecks the preview digest in the write transaction. Rules replace tags and exclusion, and replace category if specified. Notes, existing splits, removed bank records and bank amounts are protected. Historical rule changes are individually audited. Disable or edit a rule to change future behavior; disabling does not reverse previous edits.
+- Create Rule in the transaction editor prefills merchant, amount, direction, category, tags, exclusion and notes from the current fields. Opening a rule or split does not save pending changes to the parent transaction.
+- Historical application is off by default. Checking it previews all matching visible transactions, including previously classified ones. Confirmation is required; the server rechecks the preview digest in the write transaction. Rules replace tags and exclusion, and replace category if specified. Nonblank rule notes replace matching notes after confirmation; blank notes preserve them. Existing splits, removed bank records and bank amounts are protected. Historical rule changes are individually audited. Disable or edit a rule to change future behavior; disabling does not reverse previous edits.
 - New pristine bank/manual transactions receive the first enabled matching rule. Existing imported history is not automatically changed.
 
 ## Category splits

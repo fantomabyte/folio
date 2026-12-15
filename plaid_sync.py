@@ -14,7 +14,7 @@ PRODUCTION = False
 def mode(): return 'production' if PRODUCTION else 'sandbox'
 def secret_name(): return 'PLAID_PRODUCTION_SECRET' if PRODUCTION else 'PLAID_SECRET'
 LOCK = threading.RLock()
-ENDPOINTS = {'/link/token/create','/item/public_token/exchange','/accounts/get','/transactions/sync','/liabilities/get'}
+ENDPOINTS = {'/link/token/create','/item/public_token/exchange','/accounts/get','/transactions/sync','/transactions/get','/liabilities/get'}
 
 class PlaidError(Exception):
     def __init__(self, code): self.code = code
@@ -48,6 +48,7 @@ def cipher(dbpath):
 def ensure_schema(c):
     c.execute('CREATE TABLE IF NOT EXISTS plaid_items(item_id TEXT PRIMARY KEY, institution TEXT NOT NULL, token BLOB NOT NULL, cursor TEXT, synced_at TEXT)')
     c.execute('CREATE TABLE IF NOT EXISTS plaid_accounts(item_id TEXT NOT NULL REFERENCES plaid_items(item_id), provider_id TEXT NOT NULL, local_id INTEGER UNIQUE NOT NULL REFERENCES accounts(id), PRIMARY KEY(item_id,provider_id))')
+    c.execute("CREATE TABLE IF NOT EXISTS plaid_card_suffix(external_key TEXT PRIMARY KEY, suffix TEXT NOT NULL CHECK(length(suffix)=4 AND suffix NOT GLOB '*[^0-9]*'))")
     c.execute('CREATE TABLE IF NOT EXISTS plaid_removed(tx_id INTEGER PRIMARY KEY REFERENCES transactions(id))')
     c.execute('CREATE TABLE IF NOT EXISTS plaid_sync_status(item_id TEXT PRIMARY KEY REFERENCES plaid_items(item_id), attempted_at TEXT NOT NULL, error_code TEXT)')
     c.execute('CREATE TABLE IF NOT EXISTS plaid_retry(item_id TEXT PRIMARY KEY REFERENCES plaid_items(item_id), failures INTEGER NOT NULL)')
@@ -158,12 +159,29 @@ def account_data(a):
     balance=cents(v)*(-1 if kind in ('credit','liability') else 1)
     return kind,balance
 
+def card_suffix(t):
+    """Conservative sub-account mask extraction; never assume the parent card was used."""
+    owner=t.get('account_owner') or ''
+    desc=t.get('original_description') or ''
+    # Accept only a four-digit owner mask or a masked/explicitly labelled card ending.
+    # Names, dates, full account numbers and arbitrary merchant digits are not masks.
+    owner=owner if isinstance(owner,str) else ''
+    desc=desc if isinstance(desc,str) else ''
+    found=set()
+    if re.fullmatch(r'[0-9]{4}',owner.strip()):found.add(owner.strip())
+    if re.fullmatch(r'[^\d]+\s+[0-9]{4}',owner.strip()):found.add(owner.strip()[-4:])
+    found.update(re.findall(r'(?:[*Xx•]{2,}\s*|\b(?:card|ending(?:\s+in)?|last\s*4)\s*(?:ending(?:\s+in)?\s*|#\s*|[*Xx•]+\s*)?)([0-9]{4})(?![0-9])',owner,re.I))
+    # In merchant descriptions require a card/ending label, not a generic masked number.
+    found.update(re.findall(r'\b(?:card|card\s+ending(?:\s+in)?)\s*[:#-]?\s*(?:[*Xx•]+\s*)?([0-9]{4})(?![0-9])',desc,re.I))
+    return next(iter(found)) if len(found)==1 else None
+
+
 def collect(token, original):
     for attempt in range(3):
         cursor=original; changes=[]
         try:
             for _ in range(1000):
-                params={'access_token':token,'count':500}
+                params={'access_token':token,'count':500,'options':{'include_original_description':True}}
                 if cursor is not None: params['cursor']=cursor
                 page=call('/transactions/sync', **params)
                 changes.append(page); cursor=page['next_cursor']
@@ -193,6 +211,7 @@ def sync(db, dbpath, item_id):
                 local=c.execute('SELECT id FROM accounts WHERE external_key=?',(key,)).fetchone()[0]
                 c.execute('INSERT OR IGNORE INTO plaid_accounts VALUES(?,?,?)',(item_id,provider,local)); count['accounts']+=1
             mappings=dict(c.execute('SELECT provider_id,local_id FROM plaid_accounts WHERE item_id=?',(item_id,)).fetchall())
+            credit_ids={r[0] for r in c.execute("SELECT id FROM accounts WHERE kind='credit'")}
             cutoffs=historical_cutoffs(c)
             for page in pages:
                 for t in page['added']+page['modified']:
@@ -206,6 +225,10 @@ def sync(db, dbpath, item_id):
                     old=c.execute('SELECT id FROM transactions WHERE external_key=?',(key,)).fetchone()
                     merchant=t.get('merchant_name') or t.get('name') or 'Unknown merchant'
                     values=(mappings[t['account_id']],date.fromisoformat(t['date']).isoformat(),merchant,-cents(t['amount']),key)
+                    if values[0] in credit_ids and (suffix:=card_suffix(t)) is not None:
+                        c.execute('INSERT OR REPLACE INTO plaid_card_suffix VALUES(?,?)',(key,suffix))
+                    else:
+                        c.execute('DELETE FROM plaid_card_suffix WHERE external_key=?',(key,))
                     if held and old:
                         raise PlaidError('BACKFILL_ID_CONFLICT')
                     if held or (not old and values[1] <= cutoffs.get(values[0], '')):
@@ -220,6 +243,7 @@ def sync(db, dbpath, item_id):
                         apply_new_rule(c,local)
                 for t in page['removed']:
                     key=prefix+t['transaction_id']
+                    c.execute('DELETE FROM plaid_card_suffix WHERE external_key=?',(key,))
                     c.execute("UPDATE plaid_backfill_review SET status='removed',updated_at=CURRENT_TIMESTAMP WHERE external_key=?",(key,))
                     local=c.execute('SELECT id FROM transactions WHERE external_key=?',(key,)).fetchone()
                     if local: count['removed']+=c.execute('INSERT OR IGNORE INTO plaid_removed VALUES(?)',(local[0],)).rowcount
@@ -231,6 +255,45 @@ def sync(db, dbpath, item_id):
             ensure_finance_schema(c)
             capture(c)
         return count
+
+
+def retrieve_card_suffixes(db,dbpath,item_id):
+    """Bounded metadata-only retrieval against already-initialized Transactions Items."""
+    with LOCK:
+        with db() as c:
+            item=c.execute('SELECT token,synced_at FROM plaid_items WHERE item_id=?',(item_id,)).fetchone()
+            if not item:raise HTTPException(404,'Existing institution not found')
+            if not item['synced_at']:raise HTTPException(409,'Sync the existing institution first')
+            mappings=dict(c.execute("SELECT p.provider_id,p.local_id FROM plaid_accounts p JOIN accounts a ON a.id=p.local_id WHERE p.item_id=? AND a.kind='credit'",(item_id,)))
+        if not mappings:return {'scanned':0,'matched':0,'identified':0}
+        token=cipher(dbpath).decrypt(item['token']).decode()
+        if not token.startswith('access-'+mode()+'-'):raise HTTPException(409,'Wrong Plaid token environment')
+        finish=date.today();start=finish-timedelta(days=89);offset=0;found={};seen=set();matched=0
+        # Only request known credit accounts; no new Item or product is initialized.
+        for _ in range(20):
+            result=call('/transactions/get',access_token=token,start_date=start.isoformat(),end_date=finish.isoformat(),options={'account_ids':list(mappings),'count':500,'offset':offset,'include_original_description':True})
+            transactions=result['transactions']
+            for t in transactions:
+                if t['transaction_id'] in seen:continue
+                seen.add(t['transaction_id'])
+                if t.get('pending') or t.get('iso_currency_code')!='USD' or t['account_id'] not in mappings:continue
+                suffix=card_suffix(t)
+                if suffix:found['plaid:'+item_id+':'+t['transaction_id']]=(mappings[t['account_id']],suffix)
+                else:found['plaid:'+item_id+':'+t['transaction_id']]=(mappings[t['account_id']],None)
+            offset+=len(transactions)
+            if offset>=result['total_transactions']:break
+            if not transactions:raise PlaidError('CARD_SUFFIX_PAGINATION_INCOMPLETE')
+        else:raise PlaidError('CARD_SUFFIX_PAGINATION_LIMIT')
+        identified=0
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            for key,(account,suffix) in found.items():
+                if not c.execute("SELECT 1 FROM transactions t WHERE external_key=? AND account_id=? AND NOT EXISTS(SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id)",(key,account)).fetchone():continue
+                matched+=1
+                if suffix:
+                    c.execute('INSERT OR REPLACE INTO plaid_card_suffix VALUES(?,?)',(key,suffix));identified+=1
+                else:c.execute('DELETE FROM plaid_card_suffix WHERE external_key=?',(key,))
+        return {'scanned':len(seen),'matched':matched,'identified':identified}
 
 
 def automatic_interval():
@@ -330,6 +393,9 @@ def run_scheduler(stop, minutes, job):
             logging.getLogger(__name__).error("Automatic sync stopped after a local failure; restart Folio after checking the workspace.")
             return
 
+class CardSuffixRequest(BaseModel):
+    confirm_trial:bool=False
+
 class Exchange(BaseModel):
     public_token: str=Field(min_length=1,max_length=256)
     institution: str=Field(default='Sandbox institution',max_length=150)
@@ -347,7 +413,7 @@ def install(app, db, init, sandbox, dbpath, live=lambda:False):
     def status():
         if not (sandbox() or live()): return {'sandbox':False,'live':False,'configured':False,'items':[]}
         init()
-        with db() as c: return {'sandbox':sandbox(),'live':live(),'configured':configured(),'auto_sync_minutes':automatic_interval(),'items':[dict(r) for r in c.execute("SELECT i.item_id,i.institution,i.synced_at,s.attempted_at,s.error_code,(SELECT COUNT(*) FROM plaid_backfill_review b WHERE b.item_id=i.item_id AND b.status='held') AS backfill_pending FROM plaid_items i LEFT JOIN plaid_sync_status s ON i.item_id=s.item_id ORDER BY i.institution") ]}
+        with db() as c: return {'sandbox':sandbox(),'live':live(),'configured':configured(),'auto_sync_minutes':automatic_interval(),'items':[dict(r) for r in c.execute("SELECT i.item_id,i.institution,i.synced_at,s.attempted_at,s.error_code,(SELECT COUNT(*) FROM plaid_backfill_review b WHERE b.item_id=i.item_id AND b.status='held') AS backfill_pending,EXISTS(SELECT 1 FROM plaid_accounts p JOIN accounts a ON a.id=p.local_id WHERE p.item_id=i.item_id AND a.kind='credit') AS has_credit FROM plaid_items i LEFT JOIN plaid_sync_status s ON i.item_id=s.item_id ORDER BY i.institution") ]}
     @app.get('/api/plaid/backfill/next')
     def backfill_next():
         if not (sandbox() or live()): raise HTTPException(403,'Start a dedicated Plaid workspace')
@@ -380,6 +446,11 @@ def install(app, db, init, sandbox, dbpath, live=lambda:False):
             if not token.startswith('access-'+mode()+'-'): raise HTTPException(409,'Wrong Plaid token environment')
             r=safe(lambda:call('/link/token/create',client_name='Folio' if live() else 'Folio Sandbox',user={'client_user_id':'folio-local-'+mode()},access_token=token,additional_consented_products=['liabilities'],country_codes=['US'],language='en'))
         return {'link_token':r['link_token']}
+    @app.post('/api/plaid/card-suffixes/{item_id}')
+    def card_suffixes(item_id:str,v:CardSuffixRequest):
+        require()
+        if live() and not v.confirm_trial:raise HTTPException(422,'Confirm free Trial plan first')
+        return safe(lambda:retrieve_card_suffixes(db,dbpath(),item_id))
     @app.post('/api/plaid/exchange')
     def exchange(e:Exchange):
         require()

@@ -74,6 +74,31 @@ class PlaidTests(unittest.TestCase):
         self.assertEqual(call.call_args_list[1].kwargs['cursor'],'c1')
         self.assertEqual(len(self.txs()),1);self.assertEqual(self.txs()[0]['amount'],-1234)
         self.assertEqual(self.c.get('/api/state').json()['accounts'][0]['balance'],123456)
+    def test_card_suffix_extraction_is_conservative(self):
+        for data,expected in [({'account_owner':'Jane Doe ****0421'},'0421'),({'account_owner':'Jane Doe 0421'},'0421'),({'account_owner':'9876'},'9876'),({'original_description':'Store CARD ENDING 0421'},'0421'),({'original_description':'Store 0421'},None),({'account_owner':'Jane Doe'},None),({'account_owner':'Jane ****0421','original_description':'CARD 9876'},None),({'account_owner':'1234567812340421'},None)]:
+            self.assertEqual(p.card_suffix(data),expected,data)
+    def test_card_suffix_sync_and_history_without_mutating_records(self):
+        credit=dict(ACCOUNT,type='credit',name='Test card')
+        with patch.object(p,'call',side_effect=[{'accounts':[credit]},page([dict(TX,account_owner='Example Person ****0421')])]) as call:
+            self.assertEqual(self.post('sync/i1').status_code,200)
+            self.assertTrue(call.call_args_list[1].kwargs['options']['include_original_description'])
+        self.assertEqual(self.c.get('/api/transactions/page').json()['transactions'][0]['card_suffix'],'0421')
+        with m.db() as c:
+            before=tuple(c.execute('SELECT * FROM transactions').fetchone());item=tuple(c.execute('SELECT * FROM plaid_items').fetchone())
+        with patch.object(p,'call',return_value={'transactions':[dict(TX,account_owner='9876'),dict(TX,transaction_id='unmatched',account_owner='9999')],'total_transactions':2}) as call:
+            result=self.post('card-suffixes/i1').json();self.assertEqual(result,{'scanned':2,'matched':1,'identified':1})
+            self.assertEqual(call.call_args.args,('/transactions/get',));self.assertEqual(call.call_args.kwargs['options']['account_ids'],['a1'])
+        self.assertEqual(self.c.get('/api/transactions/page').json()['transactions'][0]['card_suffix'],'9876')
+        with m.db() as c:
+            self.assertEqual(tuple(c.execute('SELECT * FROM transactions').fetchone()),before);self.assertEqual(tuple(c.execute('SELECT * FROM plaid_items').fetchone()),item)
+            self.assertEqual(c.execute('SELECT count(*) FROM plaid_card_suffix').fetchone()[0],1)
+        self.assertNotIn('Example Person',self.c.get('/api/transactions/page').text)
+        with patch.object(p,'call',side_effect=[{'accounts':[credit]},page(modified=[TX],cursor='c2')]):self.assertEqual(self.post('sync/i1').status_code,200)
+        self.assertIsNone(self.c.get('/api/transactions/page').json()['transactions'][0]['card_suffix'])
+    def test_card_suffix_history_no_credit_accounts(self):
+        self.sync(page([TX]))
+        with patch.object(p,'call') as call:
+            self.assertEqual(self.post('card-suffixes/i1').json(),{'scanned':0,'matched':0,'identified':0});call.assert_not_called()
     def test_finance_rule_and_snapshot_on_sync(self):
         r=self.c.post('/api/finance/rule',json={'merchant':'Test shop','direction':'expense','category':'Shopping','tags':'auto'})
         self.assertEqual(r.status_code,200)

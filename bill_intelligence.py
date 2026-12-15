@@ -219,6 +219,8 @@ class Switch(BaseModel):source:str;enabled:bool;confirm_trial:bool=False
 class Vendor(BaseModel):sender:str=Field(min_length=3,max_length=254);name:str=Field(min_length=1,max_length=200);auto:bool=False
 class LiabilityMap(BaseModel):account:int;name:str=Field(min_length=1,max_length=200);auto:bool=False
 class Apply(BaseModel):evidence:str;item:int;confirm:bool=False
+class NewBill(BaseModel):
+    evidence:str;period:date;name:str=Field(min_length=1,max_length=200);category:str=Field(min_length=1,max_length=200);account:int;confirm:bool=False
 class Dismiss(BaseModel):evidence:str
 class Queue(BaseModel):period:date;index:int=Field(ge=0);bill:bool=False;amount:int=Field(gt=0,le=MAX);src:int;dst:int|None=None;name:str=Field(min_length=1,max_length=300);merchant:str=Field(default='',max_length=200)
 class Action(BaseModel):id:int;action:str;debit:int|None=None;credit:int|None=None
@@ -282,6 +284,20 @@ def install(app,db,init,live,dbpath):
         init()
         with db() as c:c.execute('BEGIN IMMEDIATE');apply_evidence(c,v.evidence,v.item)
         return {'ok':True}
+    @app.post('/api/bill-intelligence/create-bill')
+    def create_bill(v:NewBill):
+        if not v.confirm:raise HTTPException(422,'Explicit confirmation required')
+        init();start=v.period.isoformat();name=v.name.strip();category=v.category.strip()
+        if not name or not category:raise HTTPException(422,'Name and category required')
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE');planning.period(c,start,True);planning.account(c,v.account,'cash')
+            e=c.execute('SELECT * FROM bi_evidence WHERE id=?',(v.evidence,)).fetchone()
+            if not e or not e['amount'] or e['amount']<=0 or e['amount']>MAX:raise HTTPException(409,'Bill evidence amount unavailable')
+            if any(normalized(i[0])==normalized(name) for i in c.execute("SELECT name FROM pp_item WHERE period=? AND kind='bill'",(start,))):raise HTTPException(409,'A bill with this name already exists in the period. Select it instead.')
+            id=c.execute("INSERT INTO pp_item(period,name,kind,category,account,amount,confirmed) VALUES(?,?,'bill',?,?,?,0)",(start,name,category,v.account,e['amount'])).lastrowid
+            # Validation and confirmation happen in the same transaction. Any failure rolls back the new item.
+            apply_evidence(c,v.evidence,id)
+        return {'ok':True,'id':id}
     @app.post('/api/bill-intelligence/dismiss')
     def dismiss(v:Dismiss):
         init()

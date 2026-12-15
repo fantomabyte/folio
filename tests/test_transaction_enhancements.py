@@ -64,6 +64,30 @@ class TransactionEnhancements(unittest.TestCase):
         self.assertEqual(self.client.post(f'/api/audit/{audit}/undo',json={}).status_code,200)
         self.assertEqual(next(t for t in self.txs() if t['id']==id)['tags'],'old')
 
+    def test_notes_rule_future_history_preview_and_undo(self):
+        old=self.tx(note='Original note');split=self.tx(note='Split parent');self.assertEqual(self.split(split).status_code,200)
+        body=self.rule(note='Piano',apply_historical=True)
+        preview=self.post('rule/preview',body).json()
+        self.assertEqual(preview['historical_changes'],1);self.assertEqual(preview['notes_replaced'],1);self.assertEqual(preview['split_skipped'],1)
+        self.assertEqual(self.post('rule',body).status_code,409)
+        res=self.post('rule',{**body,'preview_digest':preview['digest']});self.assertEqual(res.status_code,200)
+        with m.db() as c:
+            self.assertEqual(c.execute('SELECT note FROM transactions WHERE id=?',(old,)).fetchone()[0],'Piano')
+            self.assertEqual(c.execute('SELECT note FROM transactions WHERE id=?',(split,)).fetchone()[0],'Split parent')
+            audit=c.execute('SELECT id FROM audit WHERE tx_id=? ORDER BY id DESC',(old,)).fetchone()[0]
+        self.assertEqual(self.client.post('/api/audit/'+str(audit)+'/undo',json={}).status_code,200)
+        with m.db() as c:self.assertEqual(c.execute('SELECT note FROM transactions WHERE id=?',(old,)).fetchone()[0],'Original note')
+        new=self.tx(category='Uncategorized');
+        with m.db() as c:
+            self.assertTrue(finance.apply_new_rule(c,new));self.assertEqual(c.execute('SELECT note FROM transactions WHERE id=?',(new,)).fetchone()[0],'Piano')
+        rules=self.report()['rules'];self.assertEqual(rules[0]['note'],'Piano')
+
+    def test_note_only_rule_is_allowed(self):
+        self.assertEqual(self.post('rule',{'merchant':'Store','note':'Piano'}).status_code,200)
+        id=self.tx(category='Uncategorized')
+        with m.db() as c:
+            self.assertTrue(finance.apply_new_rule(c,id));self.assertEqual(c.execute('SELECT note FROM transactions WHERE id=?',(id,)).fetchone()[0],'Piano')
+
     def test_split_conservation_reports_filters_export_and_undo(self):
         id=self.tx(note='Original note');self.assertEqual(self.split(id).status_code,200)
         t=self.txs()[0];self.assertEqual(t['amount'],-10000);self.assertEqual(t['note'],'Original note');self.assertEqual(len(t['splits']),4)
