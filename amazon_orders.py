@@ -168,6 +168,12 @@ def candidate_plan(c):
             suffix = re.search(r'\u2022(\d{4})$', t['account_name'])
             if o['mask'] and suffix and suffix.group(1) != o['mask']:
                 continue
+            if o['source']=='gmail' and (not o['mask'] or not suffix or suffix.group(1)!=o['mask']):
+                continue
+            if o['source']=='gmail' and c.execute("SELECT 1 FROM sqlite_master WHERE name='gmail_amazon_events'").fetchone():
+                # Review-only emails with the same amount can also make a match ambiguous.
+                if c.execute("""SELECT 1 FROM gmail_amazon_events WHERE order_id<>? AND amount=? AND day BETWEEN date(?,'-7 days') AND date(?,'+1 day') AND event IN ('order','shipment') AND (mask='' OR mask=?) LIMIT 1""",(o['order_id'],o['amount'],t['posted'],t['posted'],o['mask'])).fetchone():
+                    continue
             matches.append(t)
             inverse[t['id']].append(o['order_id'])
         candidates[o['order_id']] = matches
