@@ -30,7 +30,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.5.5', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.5.6', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -305,6 +305,8 @@ install_workspace(app, db, init, rows, lambda: {'demo':DEMO,'sandbox':SANDBOX,'l
 from finance import install as install_finance
 install_finance(app, db, init)
 splits.install(app, db, init)
+import gmail_orders
+gmail_orders.install(app, db, init, lambda: LIVE)
 
 if __name__=='__main__':
     import uvicorn
@@ -321,9 +323,15 @@ if __name__=='__main__':
     if minutes and (LIVE or SANDBOX):
         worker = Thread(target=run_scheduler, args=(stop, minutes, lambda: automatic_job(db, DB, init, live=LIVE, sandbox=SANDBOX)), daemon=True, name='folio-sync')
         worker.start()
+    gmail_worker = None
+    if LIVE and gmail_orders.configured():
+        gmail_worker = Thread(target=run_scheduler, args=(stop, 30, lambda: gmail_orders.background(db, init, LIVE)), daemon=True, name='folio-gmail')
+        gmail_worker.start()
     try:
         uvicorn.run(app,host='127.0.0.1',port=8768,access_log=False,proxy_headers=False)
     finally:
         stop.set()
         if worker is not None:
             worker.join(timeout=2)
+        if gmail_worker is not None:
+            gmail_worker.join(timeout=2)

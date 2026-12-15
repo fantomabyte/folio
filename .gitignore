@@ -49,3 +49,8 @@ __pycache__/
 
 # Cached merchant logos
 /static/merchant/cache/
+
+# Never commit Gmail OAuth downloads or local credentials
+client_secret*.json
+gmail-oauth*.json
+*.cred
