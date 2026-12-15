@@ -29,8 +29,8 @@ class WorkspaceTests(unittest.TestCase):
             c.executemany('INSERT INTO transactions(id,account_id,posted,merchant,amount,category) VALUES(?,2,?,?,?,?)',[(206+i,date.today().isoformat(),'Test '+str(i),-100-i,cat) for i,cat in enumerate(('Internal transfer',' INTERNAL TRANSFERS ','Internal Transfers','Credit Card Payment','Savings Transfer','Shopping','Internal transfer fee'))])
         def query(**params):
             r=self.c.get('/api/transactions/page',params=params);self.assertEqual(r.status_code,200);return r.json()
-        self.assertEqual(query()['total'],208)
-        self.assertEqual(query(account_id=2)['total'],4)
+        self.assertEqual(query()['total'],207)
+        self.assertEqual(query(account_id=2)['total'],3)
         self.assertEqual(query(account_id=2,transfers='true')['total'],7)
         self.assertEqual(query(account_id=2,category='Internal Transfers')['total'],0)
         self.assertEqual(query(account_id=2,category='Internal Transfers',transfers='true')['total'],1)

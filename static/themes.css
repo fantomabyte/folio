@@ -1,0 +1,43 @@
+/* Semantic colors. Default is the existing dark appearance. */
+:root, :root[data-theme="dark"] {
+  color-scheme:dark;
+  --bg:#0b121a; --sidebar:#101923; --panel:#131e2a; --input:#0e1823;
+  --secondary:#223241; --selected:#1a352f; --track:#283744;
+  --line:#405365; --border:#8496a8; --text:#edf4f8; --muted:#bacbd8;
+  --accent:#65e2b3; --on-accent:#10281f; --danger:#f49d9d; --focus:#f9d878;
+}
+:root[data-theme="light"] {
+  color-scheme:light;
+  --bg:#f4f6f9; --sidebar:#eaf0f5; --panel:#ffffff; --input:#ffffff;
+  --secondary:#e4ebf1; --selected:#dceee5; --track:#e1e7ec;
+  --line:#a9b6c2; --border:#53687a; --text:#172638; --muted:#46586b;
+  --accent:#116344; --on-accent:#ffffff; --danger:#a01830; --focus:#4338a0;
+}
+:root[data-theme="ocean"] {
+  color-scheme:dark;
+  --bg:#081a2e; --sidebar:#10243c; --panel:#142c47; --input:#0c2037;
+  --secondary:#23415c; --selected:#1a3d56; --track:#24445f;
+  --line:#4c6c86; --border:#9bbbd5; --text:#edf7ff; --muted:#caddeb;
+  --accent:#87ddff; --on-accent:#092c43; --danger:#ffb4bc; --focus:#ffdf8a;
+}
+:root[data-theme="forest"] {
+  color-scheme:dark;
+  --bg:#101b15; --sidebar:#16251b; --panel:#1c3024; --input:#132219;
+  --secondary:#304538; --selected:#304b35; --track:#314738;
+  --line:#4d6b55; --border:#a3ba9c; --text:#f2f7e9; --muted:#c9d9c0;
+  --accent:#c9ee8a; --on-accent:#1c2c10; --danger:#ffb5b0; --focus:#fce09a;
+}
+:root[data-theme="sunset"] {
+  color-scheme:dark;
+  --bg:#241523; --sidebar:#2f1b2c; --panel:#3a2538; --input:#2b1a2a;
+  --secondary:#51384c; --selected:#523745; --track:#50384c;
+  --line:#75576e; --border:#c8a7bb; --text:#fff2f8; --muted:#ead0df;
+  --accent:#ffbf91; --on-accent:#3c201d; --danger:#ffc0cd; --focus:#f7e69a;
+}
+:root[data-theme="contrast"] {
+  color-scheme:dark;
+  --bg:#000000; --sidebar:#080808; --panel:#101010; --input:#000000;
+  --secondary:#222222; --selected:#202020; --track:#242424;
+  --line:#b0b0b0; --border:#ffffff; --text:#ffffff; --muted:#eeeeee;
+  --accent:#ffff00; --on-accent:#000000; --danger:#ffb9c4; --focus:#00ffff;
+}

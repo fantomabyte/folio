@@ -11,8 +11,8 @@ from typing import Literal
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field
 
-TRANSFER = ('internal transfer', 'internal transfers', 'credit card payment', 'savings transfer')
-INCLUDED = "t.ignored='' AND lower(trim(t.category)) NOT IN (?,?,?,?) AND NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id)"
+TRANSFER = ('internal transfer', 'internal transfers', 'credit card payment', 'savings transfer', 'savings transfers')
+INCLUDED = "t.ignored='' AND lower(trim(t.category)) NOT IN (?,?,?,?,?) AND NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id)"
 CADENCES = ('weekly', 'biweekly', 'monthly', 'quarterly', 'annual')
 SCHEMA = (
     'CREATE TABLE IF NOT EXISTS fm_budgets(category TEXT PRIMARY KEY, amount INTEGER NOT NULL CHECK(amount>0))',
@@ -157,6 +157,14 @@ def upcoming(c,as_of,days):
     return sorted(events,key=lambda e:(e['date'],e['name'])),sorted(overdue,key=lambda e:e['date'])
 
 
+def calendar_month(c,month):
+    start=month_start(month); end=shift_month(start,1)-timedelta(days=1)
+    events,_=upcoming(c,start,(end-start).days)
+    for b in dicts(c,'SELECT * FROM bills WHERE paid=1 AND due>=? AND due<=?',(start.isoformat(),end.isoformat())):
+        events.append({'name':b['name'],'date':b['due'],'amount':-b['amount'],'source':'bill','forecast':False,'id':b['id'],'paid':True})
+    return {'month':month,'events':sorted(events,key=lambda e:(e['date'],e['name'],e['source'],e['id']))}
+
+
 def report(c,month,days,as_of=None):
     as_of=as_of or date.today(); start=month_start(month); end=shift_month(start,1)
     # Do not include future posted rows in spending or detection.
@@ -255,6 +263,13 @@ def historical_plan(c,r):
 
 
 def install(app,db,init):
+    @app.get('/api/finance/calendar')
+    def get_calendar(month:str=Query(...,max_length=7)):
+        init()
+        with db() as c:
+            c.execute('BEGIN')
+            return calendar_month(c,month)
+
     @app.get('/api/finance')
     def get_finance(month:str=Query('',max_length=7),days:int=Query(30,ge=1,le=90)):
         init()
