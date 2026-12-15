@@ -1,0 +1,300 @@
+"""Local financial planning. All money is integer cents; estimates never move funds."""
+import calendar
+import json
+import re
+from collections import defaultdict
+from datetime import date, timedelta
+from statistics import median
+from typing import Literal
+
+from fastapi import HTTPException, Query
+from pydantic import BaseModel, Field
+
+TRANSFER = ('Internal Transfers', 'Credit Card Payment', 'Savings Transfer')
+INCLUDED = "t.ignored='' AND t.category NOT IN (?,?,?) AND NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id)"
+CADENCES = ('weekly', 'biweekly', 'monthly', 'quarterly', 'annual')
+SCHEMA = (
+    'CREATE TABLE IF NOT EXISTS fm_budgets(category TEXT PRIMARY KEY, amount INTEGER NOT NULL CHECK(amount>0))',
+    '''CREATE TABLE IF NOT EXISTS fm_recurring(id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+       amount INTEGER NOT NULL CHECK(amount<>0), next_due TEXT NOT NULL, cadence TEXT NOT NULL,
+       kind TEXT NOT NULL, forecast INTEGER NOT NULL DEFAULT 0)''',
+    '''CREATE TABLE IF NOT EXISTS fm_rules(id INTEGER PRIMARY KEY, merchant TEXT NOT NULL,
+       direction TEXT NOT NULL, category TEXT NOT NULL, tags TEXT NOT NULL, ignored TEXT NOT NULL,
+       enabled INTEGER NOT NULL DEFAULT 1)''',
+    '''CREATE TABLE IF NOT EXISTS fm_net_worth(day TEXT PRIMARY KEY, total INTEGER NOT NULL,
+       cash INTEGER NOT NULL, captured_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)''',
+)
+
+
+def ensure_schema(c):
+    # execute rather than executescript: never implicitly commit the Plaid transaction.
+    for sql in SCHEMA:
+        c.execute(sql)
+
+
+def month_start(s):
+    try:
+        if not re.fullmatch(r'\d{4}-\d{2}', s):
+            raise ValueError()
+        d = date.fromisoformat(s+'-01')
+        if not 1901 <= d.year <= 9998:
+            raise ValueError()
+        return d
+    except ValueError:
+        raise HTTPException(422, 'Use YYYY-MM for month') from None
+
+
+def shift_month(d, n):
+    year, month0 = divmod(d.year*12+d.month-1+n, 12)
+    month = month0+1
+    return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
+
+
+def occurrence(anchor, cadence, n):
+    if cadence in ('weekly', 'biweekly'):
+        return anchor+timedelta(days=n*(7 if cadence=='weekly' else 14))
+    if cadence in ('monthly', 'quarterly', 'annual'):
+        return shift_month(anchor, n*{'monthly':1,'quarterly':3,'annual':12}[cadence])
+    return anchor
+
+
+def schedule(anchor, cadence, start, end, skip_first=False):
+    if cadence not in CADENCES:
+        return [anchor] if not skip_first and start<=anchor<=end else []
+    # Bounds avoid walking years of old weekly schedules.
+    if cadence in ('weekly','biweekly'):
+        n=max(0,(start-anchor).days//(7 if cadence=='weekly' else 14))
+    else:
+        months=(start.year-anchor.year)*12+start.month-anchor.month
+        n=max(0,months//{'monthly':1,'quarterly':3,'annual':12}[cadence])
+    if skip_first: n=max(n,1)
+    out=[]
+    while True:
+        try: d=occurrence(anchor,cadence,n)
+        except (OverflowError,ValueError): break
+        if d>end: break
+        if d>=start: out.append(d)
+        n+=1
+    return out
+
+
+def dicts(c,sql,args=()):
+    return [dict(r) for r in c.execute(sql,args)]
+
+
+def eligible(c,start,end):
+    return dicts(c,'SELECT t.id,t.account_id,t.posted,t.merchant,t.amount,t.category FROM transactions t WHERE '+INCLUDED+' AND t.posted>=? AND t.posted<? AND t.amount<>0',(*TRANSFER,start.isoformat(),end.isoformat()))
+
+
+def totals(rows):
+    return {'income':sum(r['amount'] for r in rows if r['amount']>0),'expense':sum(-r['amount'] for r in rows if r['amount']<0)}
+
+
+def spending(rows,key):
+    grouped=defaultdict(int)
+    for r in rows:
+        if r['amount']<0: grouped[r[key]]-=r['amount']
+    return [{'name':k,'amount':v} for k,v in sorted(grouped.items(),key=lambda x:(-x[1],x[0].casefold()))]
+
+
+def recurring_candidates(rows,as_of):
+    groups=defaultdict(list)
+    for r in rows:
+        groups[(r['account_id'],r['merchant'].strip().casefold(),r['amount']>0)].append(r)
+    out=[]
+    for (account,merchant,positive),rs in groups.items():
+        # Same-day repeated purchases are not evidence of recurring cadence.
+        rs=sorted(rs,key=lambda r:r['posted'])[-8:]
+        if len(rs)<3 or not merchant: continue
+        ds=[date.fromisoformat(r['posted']) for r in rs]
+        gaps=[(b-a).days for a,b in zip(ds,ds[1:])]
+        if not all(gaps): continue
+        cadence=None
+        for name,target,tol in [('weekly',7,2),('biweekly',14,3),('monthly',30,5),('quarterly',91,7),('annual',365,10)]:
+            if all(abs(g-target)<=tol for g in gaps) and (as_of-ds[-1]).days<=target+tol+7:
+                cadence=name;break
+        if not cadence: continue
+        amounts=[r['amount'] for r in rs]; estimate=int(median(amounts))
+        if not estimate: continue
+        stable=all(abs(v-estimate)<=max(100,abs(estimate)//10) for v in amounts)
+        # Variable recurring payments are suggestions, never automatically subscriptions.
+        kind='income' if positive else ('subscription candidate' if stable and cadence in ('monthly','annual') else 'expense')
+        next_due=occurrence(ds[-1],cadence,1)
+        out.append(dict(name=rs[-1]['merchant'],account_id=account,amount=estimate,cadence=cadence,kind=kind,stable=stable,count=len(rs),last=ds[-1].isoformat(),next_due=next_due.isoformat()))
+    return sorted(out,key=lambda x:(x['next_due'],x['name']))[:200]
+
+
+def capture(c,as_of=None):
+    from workspace import property_summary
+    as_of=as_of or date.today()
+    accounts=dicts(c,'SELECT id,name,kind,balance FROM accounts')
+    if not accounts: return None
+    _,net=property_summary(c,accounts)
+    cash=sum(a['balance'] for a in accounts if a['kind']=='cash')
+    c.execute('INSERT INTO fm_net_worth(day,total,cash) VALUES(?,?,?) ON CONFLICT(day) DO UPDATE SET total=excluded.total,cash=excluded.cash,captured_at=CURRENT_TIMESTAMP',(as_of.isoformat(),net,cash))
+    return {'day':as_of.isoformat(),'total':net,'cash':cash}
+
+
+def upcoming(c,as_of,days):
+    end=as_of+timedelta(days=days)
+    events=[];overdue=[]
+    for b in dicts(c,'SELECT * FROM bills'):
+        anchor=date.fromisoformat(b['due'])
+        if anchor<as_of and not b['paid']:
+            overdue.append({'name':b['name'],'date':b['due'],'amount':-b['amount'],'source':'bill','forecast':True,'id':b['id']})
+        for d in schedule(anchor,b['cadence'],as_of,end,skip_first=bool(b['paid'])):
+            events.append({'name':b['name'],'date':d.isoformat(),'amount':-b['amount'],'source':'bill','forecast':True,'id':b['id']})
+    for r in dicts(c,'SELECT * FROM fm_recurring'):
+        anchor=date.fromisoformat(r['next_due'])
+        for d in schedule(anchor,r['cadence'],as_of,end):
+            events.append({'name':r['name'],'date':d.isoformat(),'amount':r['amount'],'source':r['kind'],'forecast':bool(r['forecast']),'id':r['id']})
+    return sorted(events,key=lambda e:(e['date'],e['name'])),sorted(overdue,key=lambda e:e['date'])
+
+
+def report(c,month,days,as_of=None):
+    as_of=as_of or date.today(); start=month_start(month); end=shift_month(start,1)
+    # Do not include future posted rows in spending or detection.
+    rows=eligible(c,start,min(end,as_of+timedelta(days=1)))
+    groups=spending(rows,'category'); previous=totals(eligible(c,shift_month(start,-1),start))
+    amounts={x['name']:x['amount'] for x in groups}
+    budgets=[{**b,'spent':amounts.get(b['category'],0),'remaining':b['amount']-amounts.get(b['category'],0)} for b in dicts(c,'SELECT * FROM fm_budgets ORDER BY category')]
+    trend_rows=eligible(c,shift_month(start,-5),min(end,as_of+timedelta(days=1)))
+    trend=[]
+    for i in range(-5,1):
+        m=shift_month(start,i).isoformat()[:7]
+        trend.append({'month':m,**totals([r for r in trend_rows if r['posted'].startswith(m)])})
+    rec=dicts(c,'SELECT * FROM fm_recurring ORDER BY next_due,id')
+    candidates=recurring_candidates(eligible(c,as_of-timedelta(days=800),as_of+timedelta(days=1)),as_of)
+    known={r['name'].strip().casefold() for r in rec}
+    candidates=[r for r in candidates if r['name'].strip().casefold() not in known]
+    events,overdue=upcoming(c,as_of,days)
+    cash=c.execute("SELECT COALESCE(SUM(balance),0) FROM accounts WHERE kind='cash'").fetchone()[0]
+    forecast_events=[e for e in events if e['forecast']]
+    income=sum(e['amount'] for e in forecast_events if e['amount']>0)
+    expense=sum(-e['amount'] for e in forecast_events if e['amount']<0)
+    owed=sum(-e['amount'] for e in overdue)
+    return {'month':month,'as_of':as_of.isoformat(),'days':days,'summary':totals(rows),'previous':previous,'budgets':budgets,'categories':groups,'merchants':spending(rows,'merchant')[:25],'trend':trend,'recurring':rec,'suggestions':candidates,'events':events,'overdue':overdue,'forecast':{'cash':cash,'income':income,'expense':expense,'overdue':owed,'projected':cash+income-expense-owed},'snapshots':dicts(c,'SELECT * FROM fm_net_worth ORDER BY day DESC LIMIT 366')[::-1],'rules':dicts(c,'SELECT * FROM fm_rules ORDER BY id')}
+
+
+class Budget(BaseModel):
+    category:str=Field(min_length=1,max_length=200)
+    amount:int=Field(ge=1,le=100000000000)
+
+
+class Recurring(BaseModel):
+    name:str=Field(min_length=1,max_length=300)
+    amount:int=Field(ge=-100000000000,le=100000000000)
+    next_due:date
+    cadence:Literal['weekly','biweekly','monthly','quarterly','annual']
+    kind:Literal['subscription','income','expense']
+    forecast:bool=False
+
+
+class Rule(BaseModel):
+    merchant:str=Field(min_length=1,max_length=300)
+    direction:Literal['any','income','expense']='any'
+    category:str=Field(default='',max_length=200)
+    tags:str=Field(default='',max_length=2000)
+    ignored:Literal['','budget','everything']=''
+    enabled:bool=True
+
+
+def clean_rule(v):
+    r=v.model_dump();r['merchant']=r['merchant'].strip();r['category']=r['category'].strip()
+    r['tags']=', '.join(dict.fromkeys(t.strip() for t in r['tags'].split(',') if t.strip()))
+    if not r['merchant'] or not (r['category'] or r['tags'] or r['ignored']): raise HTTPException(422,'Merchant and at least one action required')
+    return r
+
+
+def matches(r,t):
+    return (r['merchant'].casefold()==t['merchant'].strip().casefold() and
+            (r['direction']=='any' or (r['direction']=='income' and t['amount']>0) or (r['direction']=='expense' and t['amount']<0)))
+
+
+def apply_new_rule(c,txid):
+    # Only new Plaid records are passed here, not edits, backfill links or historical imports.
+    t=c.execute('SELECT * FROM transactions WHERE id=?',(txid,)).fetchone()
+    if not t or t['category']!='Uncategorized' or t['note'] or t['tags'] or t['ignored']:return False
+    r=next((r for r in c.execute('SELECT * FROM fm_rules WHERE enabled=1 ORDER BY id') if matches(r,t)),None)
+    if not r:return False
+    before={k:t[k] for k in ('category','note','ignored','tags')}
+    after={**before,'category':r['category'] or before['category'],'tags':r['tags'],'ignored':r['ignored']}
+    if after==before:return False
+    c.execute('UPDATE transactions SET category=?,note=?,ignored=?,tags=? WHERE id=?',(*(after[k] for k in ('category','note','ignored','tags')),txid))
+    c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(txid,json.dumps(before),json.dumps(after)))
+    return True
+
+
+def install(app,db,init):
+    @app.get('/api/finance')
+    def get_finance(month:str=Query('',max_length=7),days:int=Query(30,ge=1,le=90)):
+        init()
+        with db() as c:
+            c.execute('BEGIN')
+            return report(c,month or date.today().isoformat()[:7],days)
+
+    @app.post('/api/finance/budget')
+    def save_budget(v:Budget):
+        category=v.category.strip()
+        if not category or category in TRANSFER:raise HTTPException(422,'Choose a spending category')
+        init()
+        with db() as c:
+            c.execute('INSERT INTO fm_budgets VALUES(?,?) ON CONFLICT(category) DO UPDATE SET amount=excluded.amount',(category,v.amount))
+        return {'ok':True}
+
+    @app.delete('/api/finance/budget')
+    def delete_budget(category:str=Query(...,max_length=200)):
+        init()
+        with db() as c:c.execute('DELETE FROM fm_budgets WHERE category=?',(category,))
+        return {'ok':True}
+
+    def put_recurring(v,id=None):
+        if not v.name.strip() or not v.amount or (v.amount>0)!=(v.kind=='income') or not 1901<=v.next_due.year<=9998:
+            raise HTTPException(422,'Invalid recurring payment amount, type or date')
+        init()
+        args=(v.name.strip(),v.amount,v.next_due.isoformat(),v.cadence,v.kind,v.forecast)
+        with db() as c:
+            if id is None:return {'id':c.execute('INSERT INTO fm_recurring(name,amount,next_due,cadence,kind,forecast) VALUES(?,?,?,?,?,?)',args).lastrowid}
+            if not c.execute('UPDATE fm_recurring SET name=?,amount=?,next_due=?,cadence=?,kind=?,forecast=? WHERE id=?',(*args,id)).rowcount:raise HTTPException(404,'Recurring plan not found')
+        return {'ok':True}
+
+    @app.post('/api/finance/recurring')
+    def new_recurring(v:Recurring):return put_recurring(v)
+    @app.patch('/api/finance/recurring/{id}')
+    def edit_recurring(id:int,v:Recurring):return put_recurring(v,id)
+    @app.delete('/api/finance/recurring/{id}')
+    def delete_recurring(id:int):
+        init()
+        with db() as c:c.execute('DELETE FROM fm_recurring WHERE id=?',(id,))
+        return {'ok':True}
+
+    @app.post('/api/finance/rule/preview')
+    def preview_rule(v:Rule):
+        r=clean_rule(v);init()
+        with db() as c:
+            ts=dicts(c,"SELECT t.merchant,t.amount FROM transactions t WHERE t.category='Uncategorized' AND t.note='' AND t.tags='' AND t.ignored='' AND NOT EXISTS (SELECT 1 FROM plaid_removed p WHERE p.tx_id=t.id)")
+        return {'historical_matches':sum(matches(r,t) for t in ts),'historical_changes':0}
+
+    def put_rule(v,id=None):
+        r=clean_rule(v);init();args=tuple(r[k] for k in ('merchant','direction','category','tags','ignored','enabled'))
+        with db() as c:
+            if id is None:return {'id':c.execute('INSERT INTO fm_rules(merchant,direction,category,tags,ignored,enabled) VALUES(?,?,?,?,?,?)',args).lastrowid}
+            if not c.execute('UPDATE fm_rules SET merchant=?,direction=?,category=?,tags=?,ignored=?,enabled=? WHERE id=?',(*args,id)).rowcount:raise HTTPException(404,'Rule not found')
+        return {'ok':True}
+
+    @app.post('/api/finance/rule')
+    def new_rule(v:Rule):return put_rule(v)
+    @app.patch('/api/finance/rule/{id}')
+    def edit_rule(id:int,v:Rule):return put_rule(v,id)
+    @app.delete('/api/finance/rule/{id}')
+    def delete_rule(id:int):
+        init()
+        with db() as c:c.execute('DELETE FROM fm_rules WHERE id=?',(id,))
+        return {'ok':True}
+
+    @app.post('/api/finance/snapshot')
+    def snapshot():
+        init()
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            return {'snapshot':capture(c)}
