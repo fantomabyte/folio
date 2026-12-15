@@ -15,3 +15,6 @@ main, #content, .tablewrap {min-width:0;max-width:100%}.tx-table{table-layout:fi
 
 /* Financial management */
 .fm-budget{margin:12px 0 20px}.fm-budget .line{border:0}.fm-chart{width:100%;max-height:190px;color:var(--accent)}.fm-chart+ .line{font-variant-numeric:tabular-nums}#fmBody .panel{margin-bottom:0}#fmBody .line>div{min-width:0;overflow-wrap:anywhere}#fmBody .barrow>span{min-width:0}#fmBody .cards{margin-bottom:0}#fmBody .right{flex-shrink:0}@media(max-height:780px) and (min-width:701px){aside{overflow-y:auto}}
+
+/* Register filters and sort direction wrap on small screens. */
+.tx-toolbar select{max-width:100%}.tx-toolbar #accountFilter{max-width:min(100%,260px)}.tx-control{display:flex;align-items:center;gap:7px;margin:0;white-space:nowrap}.tx-control input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);margin:0}.tx-control select{width:auto}.tx-sort{display:flex;align-items:center;gap:5px;max-width:100%}.sort-direction{font-size:19px;line-height:1;padding:10px 13px;min-width:42px}.tx-toolbar #search{flex:1 1 210px}@media(max-width:700px){.tx-toolbar #accountFilter{max-width:100%}.tx-toolbar>select{flex:1 1 140px}}

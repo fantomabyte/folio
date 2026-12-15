@@ -1,6 +1,7 @@
 """Bounded UI queries and private workspace preferences; no external network calls."""
 import json
 from datetime import date
+from typing import Literal
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field
 import amazon_orders
@@ -12,11 +13,23 @@ COLS = """SELECT t.*,a.name account_name,
  EXISTS(SELECT 1 FROM amazon_order_links l WHERE l.tx_id=t.id AND
  (l.account_id<>t.account_id OR l.posted<>t.posted OR l.amount<>t.amount OR l.merchant<>t.merchant)) amazon_order_stale"""
 SIZES = (10,25,50,100)
+# Only these category names are internal transfers in the register. Do not
+# conflate credit card payments, savings transfers or merchant descriptions.
+INTERNAL_TRANSFER = "lower(trim(t.category)) IN ('internal transfer','internal transfers')"
+SORT_COLUMNS = {'date':'t.posted','merchant':'t.merchant COLLATE NOCASE',
+                'account':'a.name COLLATE NOCASE','category':'t.category COLLATE NOCASE',
+                'excluded':'t.ignored COLLATE NOCASE','tags':'t.tags COLLATE NOCASE',
+                'notes':'t.note COLLATE NOCASE','order':'amazon_order_id COLLATE NOCASE',
+                'amount':'t.amount'}
+PROTECTED_CATEGORIES = {'uncategorized','internal transfer','internal transfers',
+                        'credit card payment','savings transfer'}
 DEFAULT_CATEGORIES = ('Uncategorized','Income','Groceries','Dining & Drinks','Shopping','Auto & Transport','Bills & Utilities','Entertainment','Housing','Gifts','Health & Fitness','Travel','Internal Transfers','Credit Card Payment','Savings Transfer')
 
-class Label(BaseModel):
-    kind: str
+class LabelName(BaseModel):
+    kind: Literal["category", "tag"]
     name: str = Field(min_length=1,max_length=200)
+
+class Label(LabelName):
     color: str = Field(pattern=r'^#[0-9a-fA-F]{6}$')
 
 class Property(BaseModel):
@@ -52,7 +65,18 @@ def catalog(c):
             if r[0]: cats.add(r[0])
             tags.update(tags_of(r[1]))
     prefs=get_meta(c,'label_colors',{'category':{},'tag':{}})
-    return {'categories':sorted(cats|set(prefs['category']),key=str.casefold),'tags':sorted(tags|set(prefs['tag']),key=str.casefold),'colors':prefs}
+    archived=get_meta(c,'label_archived',{'category':[],'tag':[]})
+    order=lambda names: sorted(names,key=lambda n:(n.casefold(),n))
+    hidden={kind:set(archived[kind]) for kind in ('category','tag')}
+    return {'categories':order((cats|set(prefs['category']))-hidden['category']),
+            'tags':order((tags|set(prefs['tag']))-hidden['tag']), 'colors':prefs,
+            'archived':{kind:order(names) for kind,names in hidden.items()}}
+
+
+def label_name(v):
+    name=v.name.strip()
+    if not name or (v.kind=='tag' and ',' in name): raise HTTPException(422,'Invalid label')
+    return name
 
 
 def property_summary(c,accounts):
@@ -84,7 +108,9 @@ def install(app,db,init,rows,modes):
             return {**modes(),'accounts':accounts,'transactions':rows(c,COLS+JOIN+' ORDER BY t.posted DESC,t.id DESC LIMIT 5'),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50'),'summary':summary,'labels':catalog(c),'property':prop}
 
     @app.get('/api/transactions/page')
-    def transaction_page(page:int=Query(1,ge=1),size:int=25,q:str=Query('',max_length=300),category:str=Query('',max_length=300),excluded:str='all'):
+    def transaction_page(page:int=Query(1,ge=1),size:int=25,q:str=Query('',max_length=300),category:str=Query('',max_length=300),excluded:str='all',
+                         account_id:int|None=Query(None,ge=1),sort:Literal['date','merchant','account','category','excluded','tags','notes','order','amount']='date',
+                         direction:Literal['asc','desc']='desc',transfers:bool=False):
         if size not in SIZES or excluded not in ('all','','budget','everything'): raise HTTPException(422,'Invalid page size or exclusion')
         init()
         sql=JOIN
@@ -93,6 +119,8 @@ def install(app,db,init,rows,modes):
             sql+=' AND ('+' OR '.join('instr(lower('+col+'),lower(?))>0' for col in ('t.merchant','a.name','t.note','t.tags','t.category',
                 "coalesce((SELECT l.order_id FROM amazon_order_links l WHERE l.tx_id=t.id),'')"))+')'
             args.extend([q]*6)
+        if account_id is not None: sql+=' AND t.account_id=?'; args.append(account_id)
+        if not transfers: sql+=' AND NOT ('+INTERNAL_TRANSFER+')'
         if category: sql+=' AND t.category=?'; args.append(category)
         if excluded!='all': sql+=' AND t.ignored=?'; args.append(excluded)
         with db() as c:
@@ -101,18 +129,37 @@ def install(app,db,init,rows,modes):
             total=c.execute('SELECT COUNT(*)'+sql,args).fetchone()[0]
             pages=max(1,(total+size-1)//size)
             page=min(page,pages)
-            return {'transactions':rows(c,COLS+sql+' ORDER BY t.posted DESC,t.id DESC LIMIT ? OFFSET ?',(*args,size,(page-1)*size)),'total':total,'page':page,'pages':pages,'size':size}
+            order=direction.upper()
+            return {'transactions':rows(c,COLS+sql+f' ORDER BY {SORT_COLUMNS[sort]} {order},t.id {order} LIMIT ? OFFSET ?',(*args,size,(page-1)*size)),'total':total,'page':page,'pages':pages,'size':size}
 
     @app.post('/api/labels')
     def label(v:Label):
-        name=v.name.strip()
-        if v.kind not in ('category','tag') or not name or (v.kind=='tag' and ',' in name): raise HTTPException(422,'Invalid label')
+        name=label_name(v)
         init()
         with db() as c:
             c.execute('BEGIN IMMEDIATE')
             prefs=get_meta(c,'label_colors',{'category':{},'tag':{}})
             prefs[v.kind][name]=v.color.lower()
             set_meta(c,'label_colors',prefs)
+            archived=get_meta(c,'label_archived',{'category':[],'tag':[]})
+            archived[v.kind]=[n for n in archived[v.kind] if n!=name]
+            set_meta(c,'label_archived',archived)
+        return {'ok':True}
+
+    @app.post('/api/labels/archive')
+    def archive_label(v:LabelName):
+        name=label_name(v)
+        if v.kind=='category' and name.casefold() in PROTECTED_CATEGORIES:
+            raise HTTPException(422,'System categories cannot be removed')
+        init()
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            labels=catalog(c)
+            if name not in labels['categories' if v.kind=='category' else 'tags'] and name not in labels['archived'][v.kind]:
+                raise HTTPException(404,'Label not found')
+            archived=get_meta(c,'label_archived',{'category':[],'tag':[]})
+            if name not in archived[v.kind]: archived[v.kind].append(name)
+            set_meta(c,'label_archived',archived)
         return {'ok':True}
 
     @app.post('/api/property')
