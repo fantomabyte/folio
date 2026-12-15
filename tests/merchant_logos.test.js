@@ -11,7 +11,7 @@ test('bank aliases for requested merchants',()=>{
     'COSTCO WHSE #0012':'costco','Spotify USA':'spotify','CITY OF ROUND ROCK UTIL':'round-rock',
     'VENMO * PAYMENT':'venmo','PETSMART1234':'petsmart','TRAC FONE WIRELESS':'tracfone',
     'ACADEMY SPORTS + OUTDOORS':'academy','SQ * COSTCO':'costco','POS DEBIT CARD VENMO':'venmo',
-    'AMZN MKTP US':'amazon','QT1234':'quiktrip','H-E-B #123':'heb','Google YouTube Premium':'youtube'
+    'AMZN MKTP US':'amazon','QT1234':'quiktrip','H-E-B #123':'heb','Google YouTube Premium':'youtube','ATMOS ENERGY PAYMENT':'atmos-energy','SHUTTERFLY.COM':'shutterfly','DUTCH BROS TX0912':'dutch-bros','USAA INSURANCE PAYMENT':'usaa',"KOHL'S #123":'kohls','NATURAL GROCERS #12':'natural-grocers'
   }))assert.equal(logos.resolve(input),id,input);
 });
 test('unknown names are not substring matches',()=>{

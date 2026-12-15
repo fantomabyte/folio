@@ -847,5 +847,69 @@
       "american airlines",
       "american air"
     ]
+  },
+  {
+    "id": "atmos-energy",
+    "domain": "www.atmosenergy.com",
+    "aliases": [
+      "atmos energy",
+      "atmos energy corp",
+      "atmos energy payment",
+      "atmos energy autopay",
+      "ach transaction atmos energy",
+      "ach debit atmos energy",
+      "atmos"
+    ]
+  },
+  {
+    "id": "shutterfly",
+    "domain": "www.shutterfly.com",
+    "aliases": [
+      "shutterfly",
+      "shutter fly",
+      "shutterfly com"
+    ]
+  },
+  {
+    "id": "dutch-bros",
+    "domain": "www.dutchbros.com",
+    "aliases": [
+      "dutch bros",
+      "dutch brothers",
+      "dutchbros",
+      "dutch bros coffee"
+    ]
+  },
+  {
+    "id": "usaa",
+    "domain": "www.usaa.com",
+    "aliases": [
+      "usaa",
+      "usaa insurance",
+      "usaa insurance payment",
+      "usaa auto",
+      "ach transaction usaa",
+      "ach debit usaa"
+    ]
+  },
+  {
+    "id": "kohls",
+    "domain": "www.kohls.com",
+    "aliases": [
+      "kohl's",
+      "kohls",
+      "kohl s",
+      "kohls com"
+    ]
+  },
+  {
+    "id": "natural-grocers",
+    "domain": "www.naturalgrocers.com",
+    "aliases": [
+      "natural grocers",
+      "natural grocer",
+      "naturalgrocers",
+      "vitamin cottage"
+    ]
   }
 ]

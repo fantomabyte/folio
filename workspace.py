@@ -5,6 +5,7 @@ from typing import Literal
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field
 import amazon_orders
+import splits
 
 VISIBLE = 'NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id)'
 JOIN = ' FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE '+VISIBLE
@@ -17,8 +18,9 @@ SIZES = (10,25,50,100)
 # conflate credit card payments, savings transfers or merchant descriptions.
 INTERNAL_TRANSFER = "lower(trim(t.category)) IN ('internal transfer','internal transfers')"
 SORT_COLUMNS = {'date':'t.posted','merchant':'t.merchant COLLATE NOCASE',
-                'account':'a.name COLLATE NOCASE','category':'t.category COLLATE NOCASE',
-                'excluded':'t.ignored COLLATE NOCASE','tags':'t.tags COLLATE NOCASE',
+                'account':'a.name COLLATE NOCASE','category':"(SELECT group_concat(e.category, ', ') FROM effective_transactions e WHERE e.id=t.id) COLLATE NOCASE",
+                'excluded':"(SELECT CASE WHEN count(DISTINCT e.ignored)>1 THEN 'mixed' ELSE min(e.ignored) END FROM effective_transactions e WHERE e.id=t.id) COLLATE NOCASE",
+                'tags':"(SELECT group_concat(e.tags, ', ') FROM effective_transactions e WHERE e.id=t.id) COLLATE NOCASE",
                 'notes':'t.note COLLATE NOCASE','order':'amazon_order_id COLLATE NOCASE',
                 'amount':'t.amount'}
 PROTECTED_CATEGORIES = {'uncategorized','internal transfer','internal transfers',
@@ -57,7 +59,7 @@ def tags_of(s):
 def catalog(c):
     cats=set(DEFAULT_CATEGORIES)
     tags=set()
-    for r in c.execute('SELECT DISTINCT category,tags FROM transactions t WHERE '+VISIBLE):
+    for r in c.execute('SELECT DISTINCT category,tags FROM effective_transactions t WHERE '+VISIBLE):
         if r[0]: cats.add(r[0])
         tags.update(tags_of(r[1]))
     if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rm_sources'").fetchone():
@@ -103,9 +105,9 @@ def install(app,db,init,rows,modes):
             accounts=rows(c,'SELECT * FROM accounts ORDER BY id')
             prop,net=property_summary(c,accounts)
             month=date.today().isoformat()[:7]+'%'
-            groups=rows(c,"SELECT t.category, SUM(CASE WHEN t.amount>0 THEN t.amount ELSE 0 END) income, SUM(CASE WHEN t.amount<0 THEN -t.amount ELSE 0 END) expense"+JOIN+" AND t.posted LIKE ? AND t.ignored='' AND t.category NOT IN ('Internal Transfers','Credit Card Payment','Savings Transfer') GROUP BY t.category",(month,))
-            summary={'income':sum(r['income'] for r in groups),'expense':sum(r['expense'] for r in groups),'categories':sorted([[r['category'],r['expense']] for r in groups if r['expense']],key=lambda r:-r[1]),'uncategorized':c.execute('SELECT COUNT(*)'+JOIN+" AND t.category='Uncategorized'").fetchone()[0],'net_worth':net}
-            return {**modes(),'accounts':accounts,'transactions':rows(c,COLS+JOIN+' ORDER BY t.posted DESC,t.id DESC LIMIT 5'),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50'),'summary':summary,'labels':catalog(c),'property':prop}
+            groups=rows(c,"SELECT t.category, SUM(CASE WHEN t.amount>0 THEN t.amount ELSE 0 END) income, SUM(CASE WHEN t.amount<0 THEN -t.amount ELSE 0 END) expense FROM effective_transactions t WHERE "+VISIBLE+" AND t.posted LIKE ? AND t.ignored='' AND lower(trim(t.category)) NOT IN ('internal transfer','internal transfers','credit card payment','savings transfer') GROUP BY t.category",(month,))
+            summary={'income':sum(r['income'] for r in groups),'expense':sum(r['expense'] for r in groups),'categories':sorted([[r['category'],r['expense']] for r in groups if r['expense']],key=lambda r:-r[1]),'uncategorized':c.execute('SELECT COUNT(DISTINCT t.id) FROM effective_transactions t WHERE '+VISIBLE+" AND t.category='Uncategorized'").fetchone()[0],'net_worth':net}
+            return {**modes(),'accounts':accounts,'transactions':splits.attach(c,rows(c,COLS+JOIN+' ORDER BY t.posted DESC,t.id DESC LIMIT 5')),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50'),'summary':summary,'labels':catalog(c),'property':prop}
 
     @app.get('/api/transactions/page')
     def transaction_page(page:int=Query(1,ge=1),size:int=25,q:str=Query('',max_length=300),category:str=Query('',max_length=300),excluded:str='all',
@@ -117,12 +119,12 @@ def install(app,db,init,rows,modes):
         args=[]
         if q:
             sql+=' AND ('+' OR '.join('instr(lower('+col+'),lower(?))>0' for col in ('t.merchant','a.name','t.note','t.tags','t.category',
-                "coalesce((SELECT l.order_id FROM amazon_order_links l WHERE l.tx_id=t.id),'')"))+')'
-            args.extend([q]*6)
+                "coalesce((SELECT l.order_id FROM amazon_order_links l WHERE l.tx_id=t.id),'')"))+' OR EXISTS (SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND (instr(lower(e.category),lower(?))>0 OR instr(lower(e.tags),lower(?))>0 OR instr(lower(e.note),lower(?))>0)))'
+            args.extend([q]*9)
         if account_id is not None: sql+=' AND t.account_id=?'; args.append(account_id)
-        if not transfers: sql+=' AND NOT ('+INTERNAL_TRANSFER+')'
-        if category: sql+=' AND t.category=?'; args.append(category)
-        if excluded!='all': sql+=' AND t.ignored=?'; args.append(excluded)
+        if not transfers: sql+=" AND EXISTS (SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND lower(trim(e.category)) NOT IN ('internal transfer','internal transfers'))"
+        if category: sql+=' AND EXISTS (SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND e.category=?)'; args.append(category)
+        if excluded!='all': sql+=' AND EXISTS (SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND e.ignored=?)'; args.append(excluded)
         with db() as c:
             amazon_orders.ensure_schema(c)
             c.execute('BEGIN')
@@ -130,7 +132,7 @@ def install(app,db,init,rows,modes):
             pages=max(1,(total+size-1)//size)
             page=min(page,pages)
             order=direction.upper()
-            return {'transactions':rows(c,COLS+sql+f' ORDER BY {SORT_COLUMNS[sort]} {order},t.id {order} LIMIT ? OFFSET ?',(*args,size,(page-1)*size)),'total':total,'page':page,'pages':pages,'size':size}
+            return {'transactions':splits.attach(c,rows(c,COLS+sql+f' ORDER BY {SORT_COLUMNS[sort]} {order},t.id {order} LIMIT ? OFFSET ?',(*args,size,(page-1)*size))),'total':total,'page':page,'pages':pages,'size':size}
 
     @app.post('/api/labels')
     def label(v:Label):

@@ -75,6 +75,15 @@ def image_type(data):
     return None
 
 
+def icon_size(data):
+    kind=image_type(data or b'')
+    if kind=='png':return min(struct.unpack('>II',data[16:24]))
+    if kind=='ico':
+        count=int.from_bytes(data[4:6],'little')
+        return max(min(data[6+16*i] or 256,data[7+16*i] or 256) for i in range(count))
+    return 0
+
+
 class Icons(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -107,20 +116,22 @@ def official_icon(domain):
     except (OSError, ValueError):
         pass
     candidates.append(urljoin(root, 'favicon.ico'))
+    best=None
     for url in list(dict.fromkeys(candidates))[:6] + ([urljoin(root, 'favicon.ico')] if len(candidates)>6 else []):
         try:
             if not valid_url(url, allowed):
                 continue
             data, _ = fetch(url, allowed)
-            if image_type(data):
-                return data
+            if image_type(data) and icon_size(data)>icon_size(best):
+                best=data
+                if icon_size(best)>=256:return best
         except (OSError, ValueError):
             continue
-    return None
+    return best
 
 
 def public_favicon(domain):
-    url = 'https://www.google.com/s2/favicons?' + urlencode({'domain':domain, 'sz':64})
+    url = 'https://www.google.com/s2/favicons?' + urlencode({'domain':domain, 'sz':256})
     try:
         data, _ = fetch(url, ('google.com','gstatic.com'))
         return data if image_type(data) else None
@@ -153,11 +164,13 @@ def cache_one(entry, cache, fallback=False, refresh=False, generic=None):
         return slug, old, 'cached'
     data = official_icon(domain)
     source = 'website'
-    if not data and fallback:
-        data = public_favicon(domain)
-        source = 'public favicon service'
-        if generic and data == generic:
-            data = None
+    if fallback and icon_size(data)<128:
+        candidate=public_favicon(domain)
+        if candidate and candidate!=generic and icon_size(candidate)>icon_size(data):
+            data=candidate
+            source='public favicon service'
+    if old and icon_size((cache/f'{slug}.{old}').read_bytes())>icon_size(data):
+        return slug,old,'cached (higher resolution)'
     if data:
         ext = image_type(data)
         if ext:
