@@ -1,6 +1,8 @@
 import base64
 import importlib.util
 import json
+import struct
+import zlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -18,7 +20,7 @@ class MerchantLogoTests(unittest.TestCase):
         catalog = json.loads(logos.CATALOG.read_text())
         ids = [e['id'] for e in catalog]
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertTrue({'costco','spotify','round-rock','venmo','petsmart','tracfone','academy'} <= set(ids))
+        self.assertTrue({'costco','spotify','round-rock','venmo','petsmart','tracfone','academy','atmos-energy','shutterfly','dutch-bros','usaa','kohls','natural-grocers'} <= set(ids))
         self.assertGreaterEqual(len(ids), 100)
 
     def test_https_and_host_restriction(self):
@@ -61,10 +63,27 @@ class MerchantLogoTests(unittest.TestCase):
                 self.assertEqual(logos.cache_one(entry,cache,True,generic=PNG), ('spotify',None,'unavailable'))
                 self.assertEqual(logos.cache_one(entry,cache,True), ('spotify','png','public favicon service'))
 
+    def test_refresh_prefers_larger_and_does_not_downgrade(self):
+        def png(size):
+            def chunk(kind,data):
+                return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data))
+            return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',size,size,8,0,0,0,0))+chunk(b'IDAT',zlib.compress((b'\0'+b'\x80'*size)*size))+chunk(b'IEND',b'')
+        low,high=png(16),png(128)
+        self.assertEqual(logos.icon_size(high),128)
+        entry={'id':'costco','domain':'www.costco.com'}
+        with tempfile.TemporaryDirectory() as tmp:
+            cache=Path(tmp)
+            with patch.object(logos,'official_icon',return_value=low),patch.object(logos,'public_favicon',return_value=high):
+                self.assertEqual(logos.cache_one(entry,cache,True,True),('costco','png','public favicon service'))
+            with patch.object(logos,'official_icon',return_value=low),patch.object(logos,'public_favicon',return_value=low):
+                self.assertEqual(logos.cache_one(entry,cache,True,True),('costco','png','cached (higher resolution)'))
+            self.assertEqual((cache/'costco.png').read_bytes(),high)
+
     def test_official_icon_falls_back_from_html(self):
         def fake_fetch(url, allowed, limit=logos.MAX_ICON):
             if url.endswith('/'):
                 return b'<link rel="icon" href="https://evil.test/icon.png"><link rel="icon" href="/safe.png">',url
+            if url.endswith('/favicon.ico'):raise OSError('No conventional icon')
             self.assertEqual(url,'https://example.com/safe.png')
             return PNG,url
         with patch.object(logos,'fetch',side_effect=fake_fetch):

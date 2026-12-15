@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from contextlib import contextmanager
 from deployment_security import request_origin, configured_origin
+import splits
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -28,7 +29,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.5.1', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.5.2', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -150,7 +151,7 @@ def check_ignore(v):
 def state():
     init()
     with db() as c:
-        return {'demo':DEMO,'sandbox':SANDBOX,'live':LIVE,'accounts':rows(c,'SELECT * FROM accounts ORDER BY id'),'transactions':rows(c,'SELECT t.*,a.name account_name FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id) ORDER BY posted DESC,t.id DESC'),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50')}
+        return {'demo':DEMO,'sandbox':SANDBOX,'live':LIVE,'accounts':rows(c,'SELECT * FROM accounts ORDER BY id'),'transactions':splits.attach(c,rows(c,'SELECT t.*,a.name account_name FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id) ORDER BY posted DESC,t.id DESC')),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50')}
 
 @app.post('/api/accounts')
 def add_account(a:Account):
@@ -173,7 +174,10 @@ def add_tx(t:Tx):
     check_ignore(t.ignored); init()
     with db() as c:
         if not c.execute('SELECT 1 FROM accounts WHERE id=?',(t.account_id,)).fetchone(): raise HTTPException(422,'Account not found')
-        return {'id':c.execute('INSERT INTO transactions(account_id,posted,merchant,amount,category,note,ignored,tags) VALUES(?,?,?,?,?,?,?,?)',(t.account_id,t.posted.isoformat(),t.merchant,t.amount,t.category,t.note,t.ignored,t.tags)).lastrowid}
+        id=c.execute('INSERT INTO transactions(account_id,posted,merchant,amount,category,note,ignored,tags) VALUES(?,?,?,?,?,?,?,?)',(t.account_id,t.posted.isoformat(),t.merchant,t.amount,t.category,t.note,t.ignored,t.tags)).lastrowid
+        from finance import apply_new_rule
+        apply_new_rule(c,id)
+        return {'id':id}
 
 @app.patch('/api/transactions/{id}')
 def edit_tx(id:int,e:Edit):
@@ -192,6 +196,13 @@ def undo(id:int):
     with db() as c:
         a=c.execute('SELECT * FROM audit WHERE id=?',(id,)).fetchone()
         if a is None: raise HTTPException(404,'Change not found')
+        if 'split' in json.loads(a['after_json']):
+            if splits.snapshot(c,a['tx_id'])!=json.loads(a['after_json']):raise HTTPException(409,'Allocations changed since this edit')
+            old=json.loads(a['before_json'])
+            if not c.execute('SELECT 1 FROM transactions WHERE id=?',(a['tx_id'],)).fetchone():raise HTTPException(404,'Transaction not found')
+            splits.restore(c,a['tx_id'],old)
+            c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(a['tx_id'],a['after_json'],a['before_json']))
+            return {'ok':True}
         current=c.execute('SELECT category,note,ignored,tags FROM transactions WHERE id=?',(a['tx_id'],)).fetchone()
         if current is None or dict(current)!=json.loads(a['after_json']): raise HTTPException(409,'Transaction has changed since this edit')
         old=json.loads(a['before_json'])
@@ -246,8 +257,8 @@ def import_csv(data:Import):
 def export():
     init()
     with db() as c:
-        data=rows(c,'SELECT posted,account_id,merchant,amount,category,note,ignored,tags FROM transactions WHERE NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=transactions.id) ORDER BY posted DESC')
-    out=io.StringIO(); fields=['posted','account_id','merchant','amount','category','note','ignored','tags']; w=csv.DictWriter(out,fieldnames=fields); w.writeheader()
+        data=rows(c,'SELECT posted,account_id,merchant,amount,category,note,ignored,tags,(SELECT parts FROM tx_splits WHERE tx_id=transactions.id) splits,(SELECT bank_amount FROM tx_splits WHERE tx_id=transactions.id) split_bank_amount FROM transactions WHERE NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=transactions.id) ORDER BY posted DESC')
+    out=io.StringIO(); fields=['posted','account_id','merchant','amount','category','note','ignored','tags','splits','split_bank_amount']; w=csv.DictWriter(out,fieldnames=fields); w.writeheader()
     for r in data:
         r['amount']=str(Decimal(r['amount'])/100)
         # Protect spreadsheet users against imported formula strings.
@@ -263,6 +274,7 @@ install_workspace(app, db, init, rows, lambda: {'demo':DEMO,'sandbox':SANDBOX,'l
 
 from finance import install as install_finance
 install_finance(app, db, init)
+splits.install(app, db, init)
 
 if __name__=='__main__':
     import uvicorn

@@ -1,5 +1,6 @@
 """Local financial planning. All money is integer cents; estimates never move funds."""
 import calendar
+import hashlib
 import json
 import re
 from collections import defaultdict
@@ -10,8 +11,8 @@ from typing import Literal
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field
 
-TRANSFER = ('Internal Transfers', 'Credit Card Payment', 'Savings Transfer')
-INCLUDED = "t.ignored='' AND t.category NOT IN (?,?,?) AND NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id)"
+TRANSFER = ('internal transfer', 'internal transfers', 'credit card payment', 'savings transfer')
+INCLUDED = "t.ignored='' AND lower(trim(t.category)) NOT IN (?,?,?,?) AND NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id)"
 CADENCES = ('weekly', 'biweekly', 'monthly', 'quarterly', 'annual')
 SCHEMA = (
     'CREATE TABLE IF NOT EXISTS fm_budgets(category TEXT PRIMARY KEY, amount INTEGER NOT NULL CHECK(amount>0))',
@@ -30,6 +31,10 @@ def ensure_schema(c):
     # execute rather than executescript: never implicitly commit the Plaid transaction.
     for sql in SCHEMA:
         c.execute(sql)
+    if 'amount' not in {r[1] for r in c.execute('PRAGMA table_info(fm_rules)')}:
+        c.execute('ALTER TABLE fm_rules ADD COLUMN amount INTEGER CHECK(amount>=0)')
+    from splits import ensure_schema as ensure_splits
+    ensure_splits(c)
 
 
 def month_start(s):
@@ -82,8 +87,9 @@ def dicts(c,sql,args=()):
     return [dict(r) for r in c.execute(sql,args)]
 
 
-def eligible(c,start,end):
-    return dicts(c,'SELECT t.id,t.account_id,t.posted,t.merchant,t.amount,t.category FROM transactions t WHERE '+INCLUDED+' AND t.posted>=? AND t.posted<? AND t.amount<>0',(*TRANSFER,start.isoformat(),end.isoformat()))
+def eligible(c,start,end,*,bank_records=False):
+    table='transactions' if bank_records else 'effective_transactions'
+    return dicts(c,'SELECT t.id,t.account_id,t.posted,t.merchant,t.amount,t.category FROM '+table+' t WHERE '+INCLUDED+' AND t.posted>=? AND t.posted<? AND t.amount<>0',(*TRANSFER,start.isoformat(),end.isoformat()))
 
 
 def totals(rows):
@@ -164,7 +170,7 @@ def report(c,month,days,as_of=None):
         m=shift_month(start,i).isoformat()[:7]
         trend.append({'month':m,**totals([r for r in trend_rows if r['posted'].startswith(m)])})
     rec=dicts(c,'SELECT * FROM fm_recurring ORDER BY next_due,id')
-    candidates=recurring_candidates(eligible(c,as_of-timedelta(days=800),as_of+timedelta(days=1)),as_of)
+    candidates=recurring_candidates(eligible(c,as_of-timedelta(days=800),as_of+timedelta(days=1),bank_records=True),as_of)
     known={r['name'].strip().casefold() for r in rec}
     candidates=[r for r in candidates if r['name'].strip().casefold() not in known]
     events,overdue=upcoming(c,as_of,days)
@@ -197,6 +203,9 @@ class Rule(BaseModel):
     tags:str=Field(default='',max_length=2000)
     ignored:Literal['','budget','everything']=''
     enabled:bool=True
+    amount:int|None=Field(default=None,ge=0,le=100000000000,strict=True)
+    apply_historical:bool=False
+    preview_digest:str|None=Field(default=None,max_length=64)
 
 
 def clean_rule(v):
@@ -208,21 +217,41 @@ def clean_rule(v):
 
 def matches(r,t):
     return (r['merchant'].casefold()==t['merchant'].strip().casefold() and
+            (r['amount'] is None or r['amount']==abs(t['amount'])) and
             (r['direction']=='any' or (r['direction']=='income' and t['amount']>0) or (r['direction']=='expense' and t['amount']<0)))
 
 
 def apply_new_rule(c,txid):
-    # Only new Plaid records are passed here, not edits, backfill links or historical imports.
+    # Only new Plaid or manual records, not edits, backfill links or historical imports.
     t=c.execute('SELECT * FROM transactions WHERE id=?',(txid,)).fetchone()
     if not t or t['category']!='Uncategorized' or t['note'] or t['tags'] or t['ignored']:return False
-    r=next((r for r in c.execute('SELECT * FROM fm_rules WHERE enabled=1 ORDER BY id') if matches(r,t)),None)
+    if c.execute('SELECT 1 FROM tx_splits WHERE tx_id=?',(txid,)).fetchone():return False
+    r=next((r for r in c.execute('SELECT * FROM fm_rules WHERE enabled=1 ORDER BY (amount IS NULL),id') if matches(r,t)),None)
     if not r:return False
+    return apply_rule(c,r,t)
+
+
+def apply_rule(c,r,t):
     before={k:t[k] for k in ('category','note','ignored','tags')}
     after={**before,'category':r['category'] or before['category'],'tags':r['tags'],'ignored':r['ignored']}
     if after==before:return False
-    c.execute('UPDATE transactions SET category=?,note=?,ignored=?,tags=? WHERE id=?',(*(after[k] for k in ('category','note','ignored','tags')),txid))
-    c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(txid,json.dumps(before),json.dumps(after)))
+    c.execute('UPDATE transactions SET category=?,note=?,ignored=?,tags=? WHERE id=?',(*(after[k] for k in ('category','note','ignored','tags')),t['id']))
+    c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(t['id'],json.dumps(before),json.dumps(after)))
     return True
+
+
+def historical_plan(c,r):
+    ts=dicts(c,"""SELECT t.*, EXISTS(SELECT 1 FROM tx_splits s WHERE s.tx_id=t.id) has_split
+        FROM transactions t WHERE NOT EXISTS (SELECT 1 FROM plaid_removed p WHERE p.tx_id=t.id) ORDER BY t.id""")
+    matched=[t for t in ts if matches(r,t)]
+    changed=[t for t in matched if not t['has_split'] and r['enabled'] and
+             (t['category']!=(r['category'] or t['category']) or t['tags']!=r['tags'] or t['ignored']!=r['ignored'])]
+    signature={k:v for k,v in r.items() if k!='preview_digest'}
+    digest=hashlib.sha256(json.dumps([signature,matched],sort_keys=True).encode()).hexdigest()
+    return changed,{'historical_matches':len(matched),'historical_changes':len(changed),
+                    'split_skipped':sum(t['has_split'] for t in matched),
+                    'previously_classified':sum(bool(t['category']!='Uncategorized' or t['tags'] or t['ignored']) for t in changed),
+                    'digest':digest}
 
 
 def install(app,db,init):
@@ -236,7 +265,7 @@ def install(app,db,init):
     @app.post('/api/finance/budget')
     def save_budget(v:Budget):
         category=v.category.strip()
-        if not category or category in TRANSFER:raise HTTPException(422,'Choose a spending category')
+        if not category or category.casefold() in TRANSFER:raise HTTPException(422,'Choose a spending category')
         init()
         with db() as c:
             c.execute('INSERT INTO fm_budgets VALUES(?,?) ON CONFLICT(category) DO UPDATE SET amount=excluded.amount',(category,v.amount))
@@ -272,15 +301,27 @@ def install(app,db,init):
     def preview_rule(v:Rule):
         r=clean_rule(v);init()
         with db() as c:
-            ts=dicts(c,"SELECT t.merchant,t.amount FROM transactions t WHERE t.category='Uncategorized' AND t.note='' AND t.tags='' AND t.ignored='' AND NOT EXISTS (SELECT 1 FROM plaid_removed p WHERE p.tx_id=t.id)")
+            if r['apply_historical']:
+                return historical_plan(c,r)[1]
+            ts=dicts(c,"SELECT t.merchant,t.amount FROM transactions t WHERE t.category='Uncategorized' AND t.note='' AND t.tags='' AND t.ignored='' AND NOT EXISTS (SELECT 1 FROM plaid_removed p WHERE p.tx_id=t.id) AND NOT EXISTS (SELECT 1 FROM tx_splits s WHERE s.tx_id=t.id)")
         return {'historical_matches':sum(matches(r,t) for t in ts),'historical_changes':0}
 
     def put_rule(v,id=None):
-        r=clean_rule(v);init();args=tuple(r[k] for k in ('merchant','direction','category','tags','ignored','enabled'))
+        r=clean_rule(v);init();args=tuple(r[k] for k in ('merchant','direction','category','tags','ignored','enabled','amount'))
         with db() as c:
-            if id is None:return {'id':c.execute('INSERT INTO fm_rules(merchant,direction,category,tags,ignored,enabled) VALUES(?,?,?,?,?,?)',args).lastrowid}
-            if not c.execute('UPDATE fm_rules SET merchant=?,direction=?,category=?,tags=?,ignored=?,enabled=? WHERE id=?',(*args,id)).rowcount:raise HTTPException(404,'Rule not found')
-        return {'ok':True}
+            c.execute('BEGIN IMMEDIATE')
+            changed=[]
+            if r['apply_historical']:
+                if not r['enabled']:raise HTTPException(422,'Enable the rule before applying it to history')
+                changed,preview=historical_plan(c,r)
+                if not r['preview_digest'] or r['preview_digest']!=preview['digest']:
+                    raise HTTPException(409,'Historical matches changed or were not previewed. Preview again before saving.')
+            if id is None:
+                id=c.execute('INSERT INTO fm_rules(merchant,direction,category,tags,ignored,enabled,amount) VALUES(?,?,?,?,?,?,?)',args).lastrowid
+            elif not c.execute('UPDATE fm_rules SET merchant=?,direction=?,category=?,tags=?,ignored=?,enabled=?,amount=? WHERE id=?',(*args,id)).rowcount:
+                raise HTTPException(404,'Rule not found')
+            count=sum(apply_rule(c,r,t) for t in changed)
+        return {'id':id,'ok':True,'historical_changes':count}
 
     @app.post('/api/finance/rule')
     def new_rule(v:Rule):return put_rule(v)

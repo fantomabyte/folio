@@ -18,3 +18,8 @@ main, #content, .tablewrap {min-width:0;max-width:100%}.tx-table{table-layout:fi
 
 /* Register filters and sort direction wrap on small screens. */
 .tx-toolbar select{max-width:100%}.tx-toolbar #accountFilter{max-width:min(100%,260px)}.tx-control{display:flex;align-items:center;gap:7px;margin:0;white-space:nowrap}.tx-control input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);margin:0}.tx-control select{width:auto}.tx-sort{display:flex;align-items:center;gap:5px;max-width:100%}.sort-direction{font-size:19px;line-height:1;padding:10px 13px;min-width:42px}.tx-toolbar #search{flex:1 1 210px}@media(max-width:700px){.tx-toolbar #accountFilter{max-width:100%}.tx-toolbar>select{flex:1 1 140px}}
+
+/* Full-color labels and responsive allocation editor. */
+.labelchip{border-left:0;background:var(--label-color);color:var(--label-text);font-weight:600}.checkline,.tx-edit-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.checkline input{width:auto}.split-row{border:1px solid var(--line);border-radius:8px;margin:8px 0;padding:10px;min-width:0}.split-line{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:8px}.split-row legend{color:var(--muted);font-size:13px}.split-row label{margin:5px 0}.split-row button{margin-top:5px}.tx-edit-actions{margin-top:10px}.tx-table .tag-list{max-height:none}
+
+dialog{max-height:90dvh;overflow-y:auto}
