@@ -96,16 +96,16 @@ def check_scope(result):
 
 
 class GmailClient:
-    def __init__(self, cred):
+    def __init__(self, cred, label_name=LABEL):
         cred = validate_credential(cred)
         result = request_json(TOKEN_URL, form={**{k:cred[k] for k in ('client_id','client_secret','refresh_token')},'grant_type':'refresh_token'})
         self.token = check_scope(result)
         if result.get('refresh_token') and result['refresh_token'] != cred['refresh_token']:
             raise GmailError('Google rotated the credential; reconnect Gmail.')
         labels = self.get('labels').get('labels',[])
-        found = [x['id'] for x in labels if x.get('name') == LABEL and x.get('type') == 'user']
+        found = [x['id'] for x in labels if x.get('name') == label_name and x.get('type') == 'user']
         if len(found) != 1:
-            raise GmailError('Gmail label Folio-Amazon was not found.')
+            raise GmailError('Requested Gmail label was not found.')
         self.label = found[0]
 
     def get(self, path, **params):

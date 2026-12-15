@@ -14,7 +14,7 @@ PRODUCTION = False
 def mode(): return 'production' if PRODUCTION else 'sandbox'
 def secret_name(): return 'PLAID_PRODUCTION_SECRET' if PRODUCTION else 'PLAID_SECRET'
 LOCK = threading.RLock()
-ENDPOINTS = {'/link/token/create','/item/public_token/exchange','/accounts/get','/transactions/sync'}
+ENDPOINTS = {'/link/token/create','/item/public_token/exchange','/accounts/get','/transactions/sync','/liabilities/get'}
 
 class PlaidError(Exception):
     def __init__(self, code): self.code = code

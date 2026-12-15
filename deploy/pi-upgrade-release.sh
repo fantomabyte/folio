@@ -65,6 +65,10 @@ if os.path.isfile('planning.py'):
     req=urllib.request.Request('http://127.0.0.1:8768/api/planning',headers={'Authorization':'Basic '+base64.b64encode(('folio:'+os.environ['FOLIO_LOCAL_PASSWORD']).encode()).decode()})
     with urllib.request.urlopen(req,timeout=8) as r: planning=json.load(r)
     assert all(k in planning for k in ('periods','goals','debts','history'))
+if os.path.isfile('bill_intelligence.py'):
+    req=urllib.request.Request('http://127.0.0.1:8768/api/bill-intelligence',headers={'Authorization':'Basic '+base64.b64encode(('folio:'+os.environ['FOLIO_LOCAL_PASSWORD']).encode()).decode()})
+    with urllib.request.urlopen(req,timeout=8) as r: bills=json.load(r)
+    assert all(k in bills for k in ('configured','evidence','payments','enabled'))
 print('Authenticated financial management health check passed.')
 PY
     then break; fi
