@@ -27,7 +27,7 @@ const FolioPrivacy=(()=>{
   let textRecords=new WeakMap(),attrRecords=new WeakMap();
   const attrs=['title','aria-label','alt','placeholder'];
   const excluded='script,style,textarea,svg defs';
-  const allowed='[data-go],[data-period],[data-tx-page],#sortDirection,#clearDates,[data-cal-day],[data-cal-action],[data-fm="reload"],#privacyToggle,#railToggle,.view-picker button,[data-account-register]';
+  const allowed='[data-go],[data-period],[data-tx-page],#sortDirection,#clearDates,[data-cal-day],[data-cal-action],[data-fm="reload"],#privacyToggle,#railToggle,.view-picker button,.paycheck-steps button,.plan-actions button,[data-account-register]';
   function applyText(node){
     if(node.parentElement?.closest(excluded))return;
     const old=textRecords.get(node),current=node.data;

@@ -11,7 +11,7 @@ const WorkspaceUI = (() => {
     bar.setAttribute('aria-label','Workspace sections');
     const panels = [...root.querySelectorAll(':scope > .panel')];
     function select(index) {
-      for (const child of bar.children) child.setAttribute('aria-pressed',String(child.value === String(index)));
+      for (const child of buttons) child.setAttribute('aria-pressed',String(child.value === String(index)));
       for (const panel of panels) {
         const title = panel.querySelector('h2')?.textContent;
         panel.hidden = index !== -1 && !!groups[title] && !groups[title].includes(index);
@@ -27,6 +27,7 @@ const WorkspaceUI = (() => {
       button.onclick = () => select(Number(button.value));
       bar.append(button);
     });
+    const buttons = [...bar.children];
     root.prepend(bar);
     select(selected);
   }
@@ -37,8 +38,35 @@ const WorkspaceUI = (() => {
       period = data.period.start;
       stage = data.period.closed ? 3 : 0;
     }
+    const totals = data.totals;
+    const entries = [
+      ['Planned items', totals.planned, 'var(--accent)'],
+      ['Debit-funded charges', totals.debit_allocated, 'var(--focus)'],
+      ['Posted debit spending', totals.direct_spending, 'var(--muted)'],
+      ['Remaining', totals.remaining, 'var(--track)']
+    ];
     const summary = root.querySelector(':scope > .cards');
-    if (summary) summary.classList.add('plan-summary');
+    summary.className = 'panel paycheck-summary';
+    const showBar = !FolioPrivacy.active() && totals.paycheck > 0 && entries.every(([,value])=>value>=0);
+    const bar = showBar ? `<div class="paycheck-bar" aria-hidden="true">${entries.map(([,value,color])=>
+      `<i style="flex:${value};background:${color}"></i>`).join('')}</div>` : '';
+    summary.innerHTML = `<h2>Paycheck plan</h2>
+      <small>${esc($('planPeriod').selectedOptions[0].textContent)}</small>
+      <div class="big ${totals.remaining<0?'negative':'positive'}">${money(totals.remaining)}</div>
+      <p>Remaining of ${money(totals.paycheck)}</p>${bar}
+      ${entries.slice(0,3).map(([label,value,color])=>line(`<i class="plan-dot" style="background:${color}"></i>${label}`,value)).join('')}
+      ${line('Total allocated',totals.planned+totals.debit_allocated+totals.direct_spending)}
+      <details><summary>Card reconciliation</summary>${line('Selected charges',totals.card_charges)}
+      <small>Net selected charges, separate from the statement balance.</small></details>`;
+    const actions = document.createElement('div');
+    actions.className = 'plan-actions';
+    const back = document.createElement('button');
+    const next = document.createElement('button');
+    back.className = 'secondary';
+    back.textContent = 'Back';
+    next.textContent = 'Continue →';
+    actions.append(back,next);
+
     sectionPicker(root, stages, stage, {
       'Paycheck candidates':[0], 'To Bills / To Other':[1], 'Debit budget':[1],
       'Credit card reconciliation':[2], 'Reimbursements':[2],
@@ -50,6 +78,58 @@ const WorkspaceUI = (() => {
       const close = root.querySelector('[data-plan="close"]');
       if (close) close.hidden = ![-1,4].includes(stage);
     });
+    const picker = root.querySelector('.view-picker');
+    const tools = root.querySelector('.panel');
+    const steps = document.createElement('div');
+    steps.className = 'paycheck-steps';
+    for (const [index,button] of [...picker.children].slice(0,5).entries()) {
+      button.textContent = (index+1)+'. '+button.textContent;
+      steps.append(button);
+    }
+    const body = document.createElement('div');
+    body.className = 'plan-body stack';
+    const grid = document.createElement('div');
+    grid.className = 'plan-grid';
+    for (const panel of [...root.children]) {
+      if (![tools,picker,summary].includes(panel)) body.append(panel);
+    }
+    body.append(actions);
+    grid.append(body,summary);
+    root.replaceChildren(steps,tools,grid,picker);
+    const details = document.createElement('details');
+    details.innerHTML = '<summary>Period options & guide</summary>';
+    const toolbar = tools.querySelector('.toolbar');
+    const periodSelect = toolbar.querySelector('label');
+    for (const child of [...tools.children]) {
+      if (child !== toolbar && child.tagName !== 'H2') details.append(child);
+    }
+    tools.querySelector('h2').remove();
+    tools.classList.add('period-controls');
+    tools.prepend(periodSelect);
+    tools.append(details);
+    const status = body.querySelector('.panel');
+    const update = () => {
+      actions.hidden = stage < 0 || stage > 4;
+      back.hidden = stage === 0;
+      next.hidden = stage === 4;
+      status.hidden = stage !== -1 && stage !== 4 && !data.issues.length && !data.warnings.length && !data.period.closed;
+      if (stage === 0 && status.hidden) {
+        status.hidden = false;
+      }
+    };
+    for (const group of [steps,picker]) {
+      group.addEventListener('click',update);
+    }
+    function move(offset) {
+      const target = steps.children[stage+offset];
+      target.click();
+      target.focus();
+      steps.scrollIntoView({block:'start'});
+    }
+    back.onclick = () => move(-1);
+    next.onclick = () => move(1);
+    update();
+
   }
 
   function payments(root) {
