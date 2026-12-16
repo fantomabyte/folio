@@ -49,7 +49,64 @@ async function filterTx(){const serial=++requestSerial, params=new URLSearchPara
 function accounts(){return `${plaidPanel()}<p>Manual accounts use balance snapshots. Connected accounts update when synchronized.</p><div class="accountgrid">${lines(state.accounts,a=>panel(esc(a.name),`<p>${esc(a.institution||'Manual')} · ${esc(a.kind)}</p><span class="big ${a.balance<0?'negative':''}">${money(a.balance)}</span>${a.external_key?.startsWith('plaid:')?'<small>Synced with Plaid</small>':`<button class="secondary" data-account="${a.id}">Edit balance</button>`}`),'No accounts yet.')}</div>`}
 function bills(){return FolioCalendar.shell('Bill calendar')+panel('Bill register',lines(state.bills,b=>`<div class="line"><div><strong>${esc(b.name)}</strong><small>${esc(dateDisplay(b.due))} · ${esc(b.cadence)} · ${b.paid?'Paid':'Unpaid'}</small></div><div class="right"><strong>${money(b.amount)}</strong> <button class="ghost" data-bill="${b.id}">Edit</button></div></div>`,'No bills yet.')+'<p class="tiny muted">Recurring dates are projected in the calendar above.</p>')+fmShell()}
 function settings(){return `<div class="stack">${panel('Appearance',FolioThemes.markup())}${propertyPanel()}${amazonPanel()}${gmailPanel()}${panel('Data health and sync history','<div id="dataHealth" role="status">Checking local workspace…</div>')}${panel('Categories and tags',`<p>Add labels, change colors, or remove labels from selection lists. Existing transaction assignments are preserved. Removed labels can be restored.</p><button class="secondary" id="labelEditor">Manage categories &amp; tags</button>`)}${panel('Import Rocket Money CSV',`<p>${(state.sandbox||state.live)?'CSV imports are disabled in connected workspaces until reconciliation is supported.':'Preview a local export before importing. Existing matching rows are skipped, and categories, notes, tags and exclusions are retained.'}</p><input type="file" id="csvfile" accept=".csv,text/csv" aria-label="Choose Rocket Money CSV"><button id="preview" class="secondary" ${(state.sandbox||state.live)?'disabled':''}>Preview import</button><div id="importResult" class="muted"></div>`)}${panel('Data export',`<p>Export your transaction register as CSV.</p><a href="/api/export">Download transactions</a>`)}${panel('Transaction edit history',lines(state.audit,a=>`<div class="line"><div>Transaction #${a.tx_id}<small>${esc(dateDisplay(a.changed_at))} UTC</small></div><button class="ghost" data-undo="${a.id}">Undo</button></div>`,'No edits yet.'))}${plaidPanel()}</div>`}
-function render(){ $('mode').textContent=state.live?'Plaid Live':state.sandbox?'Plaid Sandbox':state.demo?'Demo Data':'Local Data';$('nav').innerHTML=Object.entries(pages).map(([p,[icon]])=>`<button data-go="${p}" class="${page===p?'active':''}" ${page===p?'aria-current="page"':''}><span>${icon}</span>${p}</button>`).join('');$('heading').textContent=page;$('subtitle').textContent=pages[page][1];$('primary').disabled=page==='Overview'&&(!state.plaid.configured||!state.plaid.items?.length||syncBusy);$('primary').textContent=page==='Overview'?'Sync Accounts':page==='Accounts'?'+ Add account':page==='Bills'?'+ Add bill':'+ Add transaction';FolioPolish.syncAge($('lastSync'),page,state.plaid,()=>api('plaid/status'));$('primary').hidden=page==='Data & settings'||page==='Planning'||page==='Payments'||fmPages.includes(page);$('content').innerHTML=({'Overview':overview,'Transactions':transactions,'Accounts':accounts,'Bills':bills,'Budgets':fmShell,'Planning':FolioPlanning.shell,'Payments':FolioBills.shell,'Recurring':()=>FolioCalendar.shell('Recurring transactions')+fmShell(),'Reports':fmShell,'Rules':fmShell,'Data & settings':settings}[page])();FolioPie.attach($('content'));FolioThemes.attach();FolioCalendar.attach();fmAttach();FolioPlanning.attach();FolioBills.attach();if(page==='Data & settings'){gmailAttach();healthAttach();}if(page==='Transactions'){$('search').oninput=()=>{txQuery=$('search').value;txPage=1;clearTimeout(searchTimer);requestSerial++;searchTimer=setTimeout(filterTx,200)};const changed=()=>{txCategory=$('filter').value;txExcluded=$('exclude').value;txSize=Number($('pageSize').value);txAccount=$('accountFilter').value;txSort=$('sortBy').value;txTransfers=$('transfers').checked;txStart=$('txStart').value;txEnd=$('txEnd').value;txSpending=$('txSpending').checked;if(txSpending){txExcluded='';$('exclude').value=''}txPage=1;if(location.search){const p=new URLSearchParams({category:txCategory,start:txStart,end:txEnd,spending:String(txSpending)});history.replaceState({},'',routes.Transactions+'?'+p)}clearTimeout(searchTimer);filterTx()};for(const id of ['filter','exclude','pageSize','accountFilter','sortBy','transfers','txStart','txEnd','txSpending'])$(id).onchange=changed;$('clearDates').onclick=()=>{$('txStart').value='';$('txEnd').value='';$('txSpending').checked=false;changed()};$('sortDirection').onclick=()=>{txDirection=txDirection==='asc'?'desc':'asc';const b=$('sortDirection'),label=(txDirection==='asc'?'Ascending':'Descending')+'; change sort direction';b.textContent=txDirection==='asc'?'↑':'↓';b.title=label;b.setAttribute('aria-label',label);changed()};filterTx()}}
+// Keep the original routes and delegated data-go handlers for every destination.
+const shellGroups = [
+  ['Overview', 'Overview', 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'],
+  ['Transactions', 'Transactions', 'M3 7h18l-4-4M21 17H3l4 4', 'Rules'],
+  ['Accounts', 'Accounts', 'M2 9l10-6 10 6H2zm3 4v5m7-5v5m7-5v5M2 21h20'],
+  ['Planning', 'Planning', 'M3 5h18v16H3zM7 3v5M17 3v5M3 11h18M8 16h3', 'Budgets'],
+  ['Bills', 'Bills & Payments', 'M5 3h14v18l-4-2-3 2-3-2-4 2zM9 8h6M9 12h6', 'Recurring', 'Payments'],
+  ['Reports', 'Reports', 'M4 20V10m8 10V4m8 16v-6'],
+  ['Data & settings', 'Settings', 'M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z']
+];
+function renderShell() {
+  const nav = $('nav');
+  const active = shellGroups.find(([root,,, ...children]) => root === page || children.includes(page));
+  if (!nav.childElementCount) {
+    nav.innerHTML = shellGroups.map(([root,label,path]) =>
+      `<button type="button" data-go="${root}" aria-label="${label}" title="${label}"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg><b>${label}</b></button>`
+    ).join('');
+  }
+  for (const button of nav.children) {
+    button.classList.toggle('active', button.dataset.go === active[0]);
+    if (button.dataset.go === page) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+  const [root,label,,...children] = active;
+  const tabs = $('sectionNav');
+  tabs.hidden = !children.length;
+  if (tabs.dataset.root !== root) {
+    tabs.dataset.root = root;
+    tabs.setAttribute('aria-label',label + ' pages');
+    tabs.innerHTML = children.length ? [root,...children].map(p =>
+      `<button type="button" data-go="${p}">${p === 'Planning' ? 'Paycheck' : p === 'Transactions' ? 'Register' : p}</button>`
+    ).join('') : '';
+  }
+  for (const button of tabs.children) {
+    if (button.dataset.go === page) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+  if (matchMedia('(max-width:700px)').matches) {
+    const current = nav.querySelector('.active');
+    if (current.offsetLeft < nav.scrollLeft || current.offsetLeft + current.offsetWidth > nav.scrollLeft + nav.clientWidth)
+      nav.scrollLeft = current.offsetLeft - 12;
+  }
+}
+function setCompact(compact) {
+  document.body.classList.toggle('compact', compact);
+  const toggle = $('railToggle');
+  toggle.setAttribute('aria-expanded',String(!compact));
+  toggle.title = compact ? 'Expand sidebar' : 'Collapse sidebar';
+  toggle.setAttribute('aria-label',toggle.title);
+}
+try { setCompact(localStorage.getItem('folio.compact') === '1'); } catch { setCompact(false); }
+$('railToggle').onclick = () => {
+  const compact = !document.body.classList.contains('compact');
+  setCompact(compact);
+  try { localStorage.setItem('folio.compact',compact ? '1' : '0'); } catch {}
+};
+
+function render(){ $('mode').textContent=state.live?'Plaid Live':state.sandbox?'Plaid Sandbox':state.demo?'Demo Data':'Local Data';renderShell();$('heading').textContent=page;$('subtitle').textContent=pages[page][1];$('primary').disabled=page==='Overview'&&(!state.plaid.configured||!state.plaid.items?.length||syncBusy);$('primary').textContent=page==='Overview'?'Sync Accounts':page==='Accounts'?'+ Add account':page==='Bills'?'+ Add bill':'+ Add transaction';FolioPolish.syncAge($('lastSync'),page,state.plaid,()=>api('plaid/status'));$('primary').hidden=page==='Data & settings'||page==='Planning'||page==='Payments'||fmPages.includes(page);$('content').innerHTML=({'Overview':overview,'Transactions':transactions,'Accounts':accounts,'Bills':bills,'Budgets':fmShell,'Planning':FolioPlanning.shell,'Payments':FolioBills.shell,'Recurring':()=>FolioCalendar.shell('Recurring transactions')+fmShell(),'Reports':fmShell,'Rules':fmShell,'Data & settings':settings}[page])();FolioPie.attach($('content'));FolioThemes.attach();FolioCalendar.attach();fmAttach();FolioPlanning.attach();FolioBills.attach();if(page==='Data & settings'){gmailAttach();healthAttach();}if(page==='Transactions'){$('search').oninput=()=>{txQuery=$('search').value;txPage=1;clearTimeout(searchTimer);requestSerial++;searchTimer=setTimeout(filterTx,200)};const changed=()=>{txCategory=$('filter').value;txExcluded=$('exclude').value;txSize=Number($('pageSize').value);txAccount=$('accountFilter').value;txSort=$('sortBy').value;txTransfers=$('transfers').checked;txStart=$('txStart').value;txEnd=$('txEnd').value;txSpending=$('txSpending').checked;if(txSpending){txExcluded='';$('exclude').value=''}txPage=1;if(location.search){const p=new URLSearchParams({category:txCategory,start:txStart,end:txEnd,spending:String(txSpending)});history.replaceState({},'',routes.Transactions+'?'+p)}clearTimeout(searchTimer);filterTx()};for(const id of ['filter','exclude','pageSize','accountFilter','sortBy','transfers','txStart','txEnd','txSpending'])$(id).onchange=changed;$('clearDates').onclick=()=>{$('txStart').value='';$('txEnd').value='';$('txSpending').checked=false;changed()};$('sortDirection').onclick=()=>{txDirection=txDirection==='asc'?'desc':'asc';const b=$('sortDirection'),label=(txDirection==='asc'?'Ascending':'Descending')+'; change sort direction';b.textContent=txDirection==='asc'?'↑':'↓';b.title=label;b.setAttribute('aria-label',label);changed()};filterTx()}}
 function input(name,label,value='',type='text',extra=''){return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`}
 function select(name,label,value,opts){return `<label>${label}<select name="${name}">${opts.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`}
 function editFields(t={}){const category=t.category||'Uncategorized',current=splitTags(t.tags),categories=[...new Set([...state.labels.categories,category])].sort(),tags=[...new Set([...state.labels.tags,...current])].sort();return `<label>Category<select name="category" id="categorySelect">${categories.map(v=>`<option value="${esc(v)}" ${v===category?'selected':''}>${esc(v)}</option>`).join('')}</select></label><label>Tags</label><details class="tag-dropdown"><summary>${current.length?current.map(v=>labelChip('tag',v)).join(' '):'Select tags'}</summary><div class="tag-options">${tags.length?tags.map(v=>`<label><input type="checkbox" name="tag_choice" value="${esc(v)}" ${current.includes(v)?'checked':''}>${labelChip('tag',v)}</label>`).join(''):'<p>No tags yet. Add tags in Data &amp; settings.</p>'}</div></details><input type="hidden" name="tags" value="${esc(t.tags||'')}">`+select('ignored','Exclude from',t.ignored||'',[['','Neither'],['budget','Budget'],['everything','Everything']])+`<label for="txNote">Notes</label><div class="note-tools"><button type="button" class="ghost" id="emojiToggle" aria-expanded="false" aria-controls="emojiPicker">+ Emoji</button><div id="emojiPicker" hidden></div></div><textarea id="txNote" name="note" maxlength="12000">${esc(t.note||'')}</textarea>`}

@@ -1,10 +1,10 @@
 /* Semantic colors. Default is the existing dark appearance. */
 :root, :root[data-theme="dark"] {
   color-scheme:dark;
-  --bg:#0b121a; --sidebar:#101923; --panel:#131e2a; --input:#0e1823;
-  --secondary:#223241; --selected:#1a352f; --track:#283744;
-  --line:#405365; --border:#8496a8; --text:#edf4f8; --muted:#bacbd8;
-  --accent:#65e2b3; --on-accent:#10281f; --danger:#f49d9d; --focus:#f9d878;
+  --bg:#0b1018; --sidebar:#101722; --panel:#131c2a; --input:#101926;
+    --secondary:#202d40; --selected:#163533; --track:#324357;
+    --line:#304056; --border:#8194ac; --text:#edf3fc; --muted:#abbad0;
+    --accent:#61e4c4; --on-accent:#07241f; --danger:#ff9dac; --focus:#f9d878;
 }
 :root[data-theme="light"] {
   color-scheme:light;

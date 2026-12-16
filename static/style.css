@@ -55,3 +55,62 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent)}input[type=fil
 .primary-stack{display:grid;gap:4px;justify-items:center}.primary-stack small{font-size:11px;text-align:center}.primary-stack [hidden],#emojiPicker[hidden],#biNewBill[hidden]{display:none!important}.card-suffix{font-size:10px;color:var(--muted);white-space:nowrap}.labelchip:has(.category-icon){display:inline-flex;align-items:center;gap:4px;max-width:100%;vertical-align:middle}.category-icon{width:15px;height:15px;flex:0 0 15px;vertical-align:middle}.note-tools{position:relative;display:flex;justify-content:flex-end;margin:-29px 0 8px;padding-left:65px}.note-tools #emojiPicker{position:absolute;z-index:2;top:100%;right:0;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px;width:min(320px,100%);max-height:260px;overflow:auto}.emoji-group strong{display:block;font-size:12px;color:var(--muted);margin:5px 0}.emoji-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(36px,1fr));gap:4px}.emoji-grid button{padding:6px;min-height:36px;font-size:19px}.emoji-grid button:hover{background:var(--selected);text-decoration:none}#txNote{width:100%}#biNewBill{border:1px solid var(--border);border-radius:8px;margin:10px 0;padding:10px;min-width:0}#biNewBill legend{color:var(--muted)}.checkline{display:flex;align-items:center;flex-wrap:nowrap;gap:8px}.checkline input[type=checkbox]{width:auto;flex:0 0 auto}
 
 html[data-scramble] .card-suffix{display:none!important}.planning-guide{margin:10px 0 16px}.planning-guide summary{cursor:pointer;font-weight:600}.planning-guide li{margin:6px 0}.note-tools #emojiPicker{width:min(320px,100%)}
+
+/* 0.7 foundation. Keep other palettes and high-contrast overrides intact. */
+@media screen {
+  :root {
+    --space: 16px;
+    --surface-radius: 15px;
+    --control-radius: 9px;
+    --control-height: 40px;
+    font: 14px/1.5 "Segoe UI",system-ui,sans-serif;
+  }
+  main {min-width:0; font-variant-numeric:tabular-nums}
+  main>header {margin-bottom:22px}
+  h1 {font-size:28px;letter-spacing:-.8px;margin:0 0 4px}
+  h2 {letter-spacing:-.3px}
+  .card,.panel,dialog {border-radius:var(--surface-radius)}
+  .cards,.layout {gap:var(--space)}
+  button,input:not([type=checkbox],[type=radio]),select,textarea {border-radius:var(--control-radius)}
+  #primary,#privacyToggle,#sectionNav button,#nav button {min-height:var(--control-height)}
+  #nav {gap:5px;position:relative}
+  #nav button {display:flex;align-items:center;gap:12px;padding:12px;white-space:nowrap}
+  #nav svg {flex:none}
+  #nav b {font-weight:500}
+  #nav button:hover,#sectionNav button:hover,#railToggle:hover {background:var(--secondary);text-decoration:none}
+  #nav button.active {color:var(--accent);background:var(--selected)}
+  #sectionNav:not([hidden]) {display:flex;gap:6px;flex-wrap:wrap;margin:0 0 20px;border-bottom:1px solid var(--line)}
+  #sectionNav button {background:none;color:var(--muted);padding:9px 14px;border-radius:6px 6px 0 0;border-bottom:2px solid transparent}
+  #sectionNav [aria-current] {border-color:var(--accent);color:var(--accent)}
+  #railToggle {position:absolute;right:11px;top:30px;padding:0;width:32px;height:34px;background:transparent;color:var(--muted);font-size:23px}
+  .brand {padding:0 0 32px;gap:9px}
+  .brand .sub {letter-spacing:.8px}
+}
+@media screen and (min-width:701px) {
+  body {grid-template-columns:222px minmax(0,1fr)}
+  aside {padding:26px 14px;overflow-y:auto;height:100dvh}
+  body.compact {grid-template-columns:88px minmax(0,1fr)}
+  .compact aside {padding:16px 9px}
+  .compact .brand {justify-content:center;padding-bottom:8px}
+  .compact .brand div,.compact #nav b {display:none}
+  .compact .sidefoot {margin-top:8px;padding:0;font-size:0;text-align:center}
+  .compact .sidefoot :not(#mode) {display:none}
+  .compact .sidefoot #mode {margin:0;font-size:12px;overflow-wrap:anywhere}
+  .compact #railToggle {position:static;align-self:center;transform:rotate(180deg);margin-bottom:10px}
+  .compact #nav button {justify-content:center}
+  .compact #privacyToggle {white-space:normal;padding:8px 1px;font-size:12px;text-align:center}
+  .compact .privacy-control {margin-top:auto;padding-top:20px}
+}
+@media screen and (max-width:700px) {
+  #railToggle {display:none}
+  body {grid-template-columns:minmax(0,1fr)}
+  aside {min-width:0;display:grid;grid-template-columns:1fr auto;gap:10px}
+  .brand {padding:0}
+  #nav {grid-column:1/-1;grid-row:2;overflow-x:auto;padding:5px}
+  #nav button {padding:10px;min-height:44px}
+  aside .privacy-control {grid-column:2;grid-row:1;margin:0}
+  #privacyToggle {min-height:44px}
+  h1 {font-size:25px}
+  .card,.panel {padding:14px}
+}
+@media print {#sectionNav,#railToggle {display:none}}
