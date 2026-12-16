@@ -3,16 +3,19 @@
 set -euo pipefail
 umask 077
 cd "$HOME/Projects/folio"
-[[ $# == 2 && $1 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $2 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Usage: bash pi-upgrade-release.sh OLD_TAG NEW_TAG'; exit 1; }
+release_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$'
+[[ $# == 2 && $1 =~ $release_pattern && $2 =~ $release_pattern ]] || { echo 'Usage: bash pi-upgrade-release.sh OLD_TAG NEW_TAG'; exit 1; }
+branch=main
+if [[ $2 == *-* ]]; then branch="redesign/$2"; fi
 [[ $EUID != 0 && -f .env.live && -f data/plaid-live.sqlite3 && ! -e data/.production-retired ]] || { echo 'Active primary required.'; exit 1; }
 [[ -z $(git status --porcelain) ]] || { echo 'Production working tree is not clean.'; exit 1; }
 for unit in folio.service folio-backup.timer; do systemctl is-active --quiet "$unit" || { echo "$unit is not active; investigate first."; exit 1; }; done
-git fetch origin refs/heads/main:refs/remotes/origin/main --tags
+git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch" --tags
 old=$(git rev-parse HEAD)
 base=$(git rev-parse --verify "refs/tags/$1^{commit}")
 next=$(git rev-parse --verify "refs/tags/$2^{commit}")
 git merge-base --is-ancestor "$base" "$next"
-git merge-base --is-ancestor "$next" refs/remotes/origin/main
+git merge-base --is-ancestor "$next" "refs/remotes/origin/$branch"
 [[ $old != "$next" ]] || { echo 'Already on requested release.'; exit 0; }
 # The original cutover may have an equivalent but differently hashed commit.
 git diff --quiet "$old" "$base" || { echo 'Production tree differs from old release; no upgrade performed.'; git diff --stat "$old" "$base"; exit 1; }
