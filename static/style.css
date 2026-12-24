@@ -153,7 +153,7 @@ main:not(:has(#fullColumns:checked)) .tx-table col {width:auto}
   .tx-table thead,.tx-table colgroup {display:none}
   .tx-table tr {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:14px 0;border-bottom:1px solid var(--line)}
   .tx-table tbody tr td {padding:3px;white-space:normal;overflow-wrap:anywhere;border:0;max-width:100%;width:auto}
-  .tx-table td:not(.money):not(:last-child) {grid-column:1/-1}
+  .tx-table td:where(:not(.money):not(:last-child)) {grid-column:1/-1}
   .tx-table td.money {text-align:left;font-size:17px}
   .tx-table td button {min-height:44px}
   .tx-table td:nth-last-child(5)::before {content:"Excluded · "}
@@ -237,3 +237,146 @@ html:not([data-scramble]) .tx-table tbody tr:is(:hover,:focus-within) td {backgr
 }
 .charge-actions button:is(:hover,:focus-visible) {background:var(--selected)}
 .charge-actions [data-plan="unfund"] {color:var(--danger)}
+
+/* Phone navigation and register. Desktop continues to use the sidebar. */
+#nav #morePages,.phone-label,.select-page span {display:none}
+.select-page {display:inline-flex;margin:0;align-items:center}
+@media screen and (max-width:700px) {
+  :root {--dock:66px;--space:12px;--control-height:44px}
+  html {scroll-padding-bottom:calc(var(--dock) + 24px + env(safe-area-inset-bottom))}
+  body {padding-bottom:calc(var(--dock) + env(safe-area-inset-bottom))}
+  main {padding:16px 12px}
+  main>header {gap:12px;margin-bottom:16px}
+  .header-actions,.primary-stack,#primary {width:100%}
+  #lastSync {font-size:13px}
+  aside {grid-template-columns:minmax(0,1fr) auto}
+  .brand .sub {display:none}
+  #nav {
+    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;
+    padding:3px 4px calc(3px + env(safe-area-inset-bottom));
+    overflow:visible;z-index:20
+  }
+  #nav button:not(.phone-tab):not(#morePages),#nav button b {display:none}
+  #nav #morePages {display:flex}
+  #nav .phone-label {display:block;width:auto;text-align:center}
+  #nav button {
+    min-width:0;min-height:59px;justify-content:center;padding:6px 0;
+    font-size:clamp(11px,2.85vw,13px);letter-spacing:-.2px;line-height:1.2
+  }
+  #mobileMore:popover-open {
+    display:grid;gap:7px;position:fixed;inset:auto 10px calc(var(--dock) + 8px + env(safe-area-inset-bottom)) auto;
+    width:min(290px,calc(100% - 20px));max-height:calc(100dvh - 96px);
+    padding:12px;margin:0;background:var(--panel);border:1px solid var(--border);
+    border-radius:16px;box-shadow:0 10px 32px var(--bg);overflow:auto
+  }
+  #mobileMore button {text-align:left}
+  #mobileMore [aria-current] {color:var(--accent);background:var(--selected)}
+  #sectionNav:not([hidden]) {gap:4px;margin-bottom:12px}
+  #sectionNav button {flex:auto;padding-inline:7px}
+  main :is(.panel,.stack,.card,.toolbar,.layout,.line,fieldset,.tablewrap),
+  main :is(.line,.toolbar,.stack,.layout)>*,#fields,#editor,dialog fieldset {min-width:0;max-width:100%}
+  .layout,.stack {grid-template-columns:minmax(0,1fr)}
+  .cards,.plan-body .cards {grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .card {padding:12px}
+  .card .big {font-size:clamp(17px,4.7vw,22px)}
+  .card,.line,.panel,dialog,.review-strip {overflow-wrap:anywhere}
+  .line {flex-wrap:wrap;gap:8px}
+  .line>div:first-child {flex:1 1 135px}
+  .line>div:last-child:not(:first-child) {display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+  .line strong,.money {font-variant-numeric:tabular-nums}
+  button:not(.calendar-day),input:not([type=checkbox],[type=radio]),select,textarea {
+    max-width:100%;min-width:0;min-height:44px
+  }
+  input:not([type=checkbox],[type=radio]),select,textarea {font-size:16px}
+  input[type=checkbox],input[type=radio],#planningBody input[type=checkbox],
+  .tx-table input[type=checkbox] {height:22px;width:22px;flex:none;margin:0}
+  summary,.checkline,.plan-check,.tx-control {min-height:44px;align-content:center}
+  .tx-control {white-space:normal}
+  .toolbar,.tx-toolbar {gap:8px}
+  .tx-toolbar #search,.filter-menu,.filter-menu .toolbar>select,.toolbar input[type=search] {flex:1 1 100%;width:100%}
+  .view-picker {flex-wrap:wrap;overflow:visible;padding:0;gap:6px}
+  .view-picker button {flex:1 1 115px;padding:8px}
+  .overview-periods button {flex:1 1 100px}
+  .pagination {gap:7px}
+  .pagination button {padding-inline:10px}
+  /* Keep the original select-all input and individual row controls. */
+  .tx-table:has(#bulkSelectAll) thead {display:block}
+  .tx-table thead tr {display:block;padding:0}
+  .tx-table thead th {display:none}
+  .tx-table thead th:first-child {display:block;padding:0;border:0}
+  .select-page {min-height:44px;gap:10px;cursor:pointer}
+  .select-page span {display:inline;font-size:13px;letter-spacing:0;text-transform:none}
+  .tx-table tbody tr {grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;padding:12px 0}
+  .tx-table tbody tr td {min-width:0;align-self:center}
+  .tx-table tbody tr td:has([data-bulk-id]) {grid-area:1/2;justify-self:end;padding:8px}
+  .tx-table tbody tr td.posted-on {grid-area:1/1;color:var(--muted)}
+  .tx-table tbody tr td.tx-name {grid-area:2/1}
+  .tx-table tbody tr td.money {grid-area:2/2;text-align:right;max-width:40vw;white-space:normal;font-weight:700}
+  .tx-table .open-tx,.tx-table .truncate,.tx-table .labelchip,.tx-table .note-preview {
+    white-space:normal;overflow-wrap:anywhere;max-height:none;overflow:visible
+  }
+  .tx-table .merchant-cell {align-items:center}
+  .tx-table .open-tx {font-size:15px;line-height:1.35}
+  .tx-table .tag-list {max-height:none;overflow:visible}
+  .tx-table td:nth-last-child(4)::before {display:none}
+  /* Non-register tables keep their column associations and action controls. */
+  #planningBody .tablewrap:has(.phone-records),.tablewrap:has(.phone-records) {
+    max-height:none;overflow:visible
+  }
+  .phone-records,.phone-records tbody {display:block;min-width:0;width:100%;white-space:normal}
+  .phone-records thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .phone-records tbody tr {
+    display:grid;grid-template-columns:minmax(0,1fr);gap:8px;border:1px solid var(--line);
+    border-radius:12px;margin:10px 0;padding:12px;background:var(--input)
+  }
+  .phone-records tbody td {
+    display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;width:100%;
+    white-space:normal;padding:0;border:0;overflow-wrap:anywhere;font-size:14px
+  }
+  .phone-records td[data-column]::before {
+    content:attr(data-column);font-size:12px;font-weight:500;color:var(--muted);margin-right:auto
+  }
+  .phone-records td:empty {display:none}
+  .phone-records td:not([data-column]) {justify-content:flex-end}
+  .phone-records td>* {min-width:0;max-width:100%}
+  .phone-records td br {display:none}
+  .phone-records td .labelchip {white-space:normal}
+  #planningBody .charge-more {width:46px;min-height:44px}
+  #planningBody .charge-actions button {min-height:46px}
+  .paycheck-steps {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .paycheck-steps button {padding:7px 4px;white-space:normal;line-height:1.3}
+  #planningBody .period-controls>label,#planningBody .period-controls .toolbar {flex:1 1 100%}
+  #planningBody .period-controls .toolbar button {flex:1 1 42%;height:auto;white-space:normal;padding:8px}
+  #planningBody .plan-check span {flex:1 1 115px}
+  #planningBody .plan-check strong {margin-left:auto}
+  #planningBody .toolbar label:has(#planSelectAll) {display:flex;align-items:center;gap:9px}
+  .plan-actions button {flex:1 1 auto}
+  /* The editor scrolls independently, with the action bar above the home indicator. */
+  body:has(dialog[open]) {overflow:hidden}
+  #modal,#modal.tx-drawer {
+    width:100%;max-width:100%;max-height:96dvh;height:auto;margin:auto 0 0;
+    border-radius:18px 18px 0 0;padding:0 16px;overscroll-behavior:contain;
+    scroll-padding-block:72px 96px
+  }
+  #modal .modalhead,#modal .modalactions {position:sticky;z-index:3;background:var(--panel);gap:10px}
+  #modal .modalhead {top:0;padding:12px 0;border-bottom:1px solid var(--line)}
+  #modal .modalhead h2 {margin:0}
+  #modal #close {min-width:44px}
+  #modal .modalactions {bottom:0;padding:12px 0 calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+  .modalactions button {flex:1}
+  #fields :is(input,select,textarea) {max-width:100%;min-width:0}
+  #fields .toolbar>* {min-width:0;max-width:100%}
+  #fields .split-row {padding:9px}
+}
+@media screen and (max-width:375px) {
+  .cards,.plan-body .cards {grid-template-columns:minmax(0,1fr)}
+  .tx-table tbody tr td.tx-name,.tx-table tbody tr td.money {grid-column:1/-1}
+  .tx-table tbody tr td.money {grid-row:3;text-align:left;max-width:100%}
+}
+
+/* Mark the whole payment row immediately, including the amount. */
+#planningBody .plan-check > input[data-task]:checked ~ :is(span,strong),
+#planningBody .plan-check > input[data-task]:checked ~ span > small {
+  text-decoration:line-through;
+  color:var(--muted);
+}

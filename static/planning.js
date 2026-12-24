@@ -18,8 +18,14 @@ const FolioPlanning=(()=>{
    box.disabled=true;
    try{
      await api(path('/task/'+task.key),'PUT',{complete:box.checked,signature:task.signature});
-     await attach();
-   }catch(e){box.checked=task.complete;box.disabled=false;notice(e.message)}
+     task.complete=box.checked;
+     task.changed=false;
+     box.closest('label').querySelector('.plan-warning')?.remove();
+     if(data===d)el.querySelector('[data-progress-count]').textContent=d.tasks.filter(t=>t.complete).length;
+   }catch(e){
+     box.checked=task.complete;
+     notice(e.message);
+   }finally{box.disabled=!!d.period.closed||FolioPrivacy.active()}
  });
  if($('planPeriod'))$('planPeriod').onchange=()=>{chosen=$('planPeriod').value;query='';offset=0;attach()};if($('planSelectAll'))$('planSelectAll').onchange=()=>el.querySelectorAll('[data-plan-check]').forEach(c=>c.checked=$('planSelectAll').checked);if($('planSearch'))$('planSearch').onsubmit=e=>{e.preventDefault();query=$('planQuery').value.trim();offset=0;attach()};el.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>run(b.dataset.plan,b.dataset.id).catch(e=>notice(e.message)));}
  function chargeActions(a){
@@ -61,10 +67,11 @@ const FolioPlanning=(()=>{
    if(!d.tasks)return '<p>This snapshot predates payment tracking.</p>';
    const tasks=d.tasks.filter(t=>check||t.kind!=='Bill');
    const intro=check?`<p>Mark each item after completing it at your bank. Folio does not move funds or change balances.</p>
-     <strong>${tasks.filter(t=>t.complete).length} of ${tasks.length} complete</strong>`:'<h3>Totals by account pair</h3>';
+     ${d.issues.length?'<p class="plan-warning">This plan has unresolved issues. Verify amounts at your bank before marking items complete.</p>':''}
+     <strong aria-live="polite"><span data-progress-count>${tasks.filter(t=>t.complete).length}</span> of ${tasks.length} complete</strong>`:'<h3>Totals by account pair</h3>';
    return intro+lines(tasks,t=>{
      const route=nm(t.source)+' → '+(t.kind==='Bill'?esc(t.destination):nm(t.destination));
-     const disabled=d.period.closed||FolioPrivacy.active()||(!t.complete&&d.issues.length);
+     const disabled=d.period.closed||FolioPrivacy.active();
      const box=check?`<input type="checkbox" data-task="${esc(t.key)}" ${t.complete?'checked':''} ${disabled?'disabled':''}>`:'';
      const warning=t.changed?'<small class="plan-warning">Plan changed. Check prior payments before paying again.</small>':'';
      return `<label class="line plan-check">${box}<span>${route}<small>${esc(t.kind)}</small>${warning}</span><strong>${money(t.amount)}</strong></label>`;

@@ -327,7 +327,6 @@ def install(app,db,init):
             c.execute('BEGIN IMMEDIATE')
             period(c,start,True)
             d=dashboard(c,start)
-            if v.complete and d['issues']:fail('Resolve plan issues first',409)
             if not any(t['key']==key and t['signature']==v.signature for t in d['tasks']):
                 fail('Plan changed. Refresh before marking this payment.',409)
             c.execute('DELETE FROM pp_done WHERE period=? AND task=?',(start,key))

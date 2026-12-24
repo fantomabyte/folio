@@ -60,6 +60,16 @@ class PlanningTests(unittest.TestCase):
         self.assertFalse(self.get()['tasks'][0]['complete'])
         self.assertEqual(self.client.put(url,json=body).status_code,409)
 
+    def test_checklist_toggle_with_unconfirmed_bill(self):
+        self.client.post(self.url('/item'),json=dict(name='Test',kind='bill',account=2,amount=100,confirmed=False)).raise_for_status()
+        d=self.get()
+        self.assertTrue(d['issues'])
+        task=d['tasks'][0]
+        for complete in (True,False):
+            self.client.put(self.url('/task/'+task['key']),json=dict(signature=task['signature'],complete=complete)).raise_for_status()
+            self.assertEqual(self.get()['tasks'][0]['complete'],complete)
+        self.assertEqual(self.client.post(self.url('/close'),json={'confirm':True}).status_code,409)
+
     def test_autopay_keeps_funding_and_copies(self):
         bill=dict(name='Power',kind='bill',account=2,category='Utilities',amount=7000,confirmed=True,autopay=True)
         savings=dict(bill,name='Reserve',kind='contribution',amount=3000)

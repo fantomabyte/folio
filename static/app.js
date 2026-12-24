@@ -48,7 +48,7 @@ document.addEventListener('click', event => {
   if (window.getSelection()?.toString()) return;
   row.querySelector('button[data-edit]')?.click();
 });
-function table(ts){const bulk=page==='Transactions';return ts.length?`<div class="tablewrap"><table class="tx-table"><colgroup>${bulk?'<col class="bulk-col">':''}<col class="date-col"><col class="merchant-col"><col class="account-col"><col class="category-col"><col class="excluded-col"><col class="tags-col"><col class="notes-col"><col class="order-col"><col class="amount-col"></colgroup><thead><tr>${bulk?'<th><input type="checkbox" id="bulkSelectAll" aria-label="Select all eligible transactions on this page"></th>':''}<th>Date</th><th>Merchant</th><th>Account</th><th>Category</th><th>Excluded</th><th>Tags</th><th>Notes</th><th>Order No.</th><th>Amount</th></tr></thead><tbody>${ts.map(t=>`<tr>${bulk?`<td><input type="checkbox" data-bulk-id="${t.id}" aria-label="${esc('Select '+t.merchant+' '+dateDisplay(t.posted))}" ${t.splits?.length?'disabled title="Edit split individually"':''}></td>`:''}<td>${esc(dateDisplay(t.posted))}</td><td><div class="merchant-cell">${merchantBadge(t.merchant)}<button type="button" class="open-tx" data-edit="${t.id}" aria-label="Edit ${esc(t.merchant)}" title="${esc(t.merchant)}">${esc(t.merchant)}</button></div></td><td class="truncate" title="${esc(t.account_name)}">${esc(t.account_name)}${/^[0-9]{4}$/.test(t.card_suffix||'')?` <small class="card-suffix" title="Card ending reported by bank">(${esc(t.card_suffix)})</small>`:''}</td><td>${categoryCell(t)}${transactionParts(t).some(part=>part.ignored)?'<small class="compact-status">Exclusion applied</small>':''}</td><td>${exclusionCell(t)}</td><td><button type="button" class="quick-label tag-list" data-quick="tags" data-tx="${t.id}" aria-label="${esc('Quick tags: '+t.merchant)}">${[...new Set(transactionParts(t).flatMap(p=>splitTags(p.tags)))].map(v=>labelChip('tag',v)).join('')||'<span class="tiny muted">+ Tags</span>'}</button></td><td class="note" title="${esc(t.note)}"><div class="note-preview">${esc(t.note)}</div></td><td class="order-cell">${amazonOrderCell(t)}</td><td class="money ${t.amount>0?'positive':''}">${money(t.amount)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">No matching transactions.</p>'}
+function table(ts){const bulk=page==='Transactions';return ts.length?`<div class="tablewrap"><table class="tx-table"><colgroup>${bulk?'<col class="bulk-col">':''}<col class="date-col"><col class="merchant-col"><col class="account-col"><col class="category-col"><col class="excluded-col"><col class="tags-col"><col class="notes-col"><col class="order-col"><col class="amount-col"></colgroup><thead><tr>${bulk?'<th><label class="select-page"><input type="checkbox" id="bulkSelectAll" aria-label="Select all eligible transactions on this page"><span>Select page</span></label></th>':''}<th>Date</th><th>Merchant</th><th>Account</th><th>Category</th><th>Excluded</th><th>Tags</th><th>Notes</th><th>Order No.</th><th>Amount</th></tr></thead><tbody>${ts.map(t=>`<tr>${bulk?`<td><input type="checkbox" data-bulk-id="${t.id}" aria-label="${esc('Select '+t.merchant+' '+dateDisplay(t.posted))}" ${t.splits?.length?'disabled title="Edit split individually"':''}></td>`:''}<td class="posted-on">${esc(dateDisplay(t.posted))}</td><td class="tx-name"><div class="merchant-cell">${merchantBadge(t.merchant)}<button type="button" class="open-tx" data-edit="${t.id}" aria-label="Edit ${esc(t.merchant)}" title="${esc(t.merchant)}">${esc(t.merchant)}</button></div></td><td class="truncate" title="${esc(t.account_name)}">${esc(t.account_name)}${/^[0-9]{4}$/.test(t.card_suffix||'')?` <small class="card-suffix" title="Card ending reported by bank">(${esc(t.card_suffix)})</small>`:''}</td><td>${categoryCell(t)}${transactionParts(t).some(part=>part.ignored)?'<small class="compact-status">Exclusion applied</small>':''}</td><td>${exclusionCell(t)}</td><td><button type="button" class="quick-label tag-list" data-quick="tags" data-tx="${t.id}" aria-label="${esc('Quick tags: '+t.merchant)}">${[...new Set(transactionParts(t).flatMap(p=>splitTags(p.tags)))].map(v=>labelChip('tag',v)).join('')||'<span class="tiny muted">+ Tags</span>'}</button></td><td class="note" title="${esc(t.note)}"><div class="note-preview">${esc(t.note)}</div></td><td class="order-cell">${amazonOrderCell(t)}</td><td class="money ${t.amount>0?'positive':''}">${money(t.amount)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">No matching transactions.</p>'}
 const sortOptions=[['date','Date'],['merchant','Merchant'],['account','Account'],['category','Category'],['excluded','Excluded'],['tags','Tags'],['notes','Notes'],['order','Order No.'],['amount','Amount']];
 const protectedCategories=new Set(['uncategorized','internal transfer','internal transfers','credit card payment','savings transfer','savings transfers']);
 function transactions(){const archived=state.labels.archived?.category||[];const cats=[...new Set([...state.labels.categories,...archived,...(txCategory?[txCategory]:[])])];
@@ -63,6 +63,65 @@ function bills(){return panel('Upcoming bills',lines(state.bills.filter(b=>!b.pa
   'No unpaid bills.')+'<button data-go="Payments">Review detected bills</button>')+FolioCalendar.shell('Bill calendar')+panel('Bill register',lines(state.bills,b=>`<div class="line"><div><strong>${esc(b.name)}</strong><small>${esc(dateDisplay(b.due))} · ${esc(b.cadence)} · ${b.paid?'Paid':'Unpaid'}</small></div><div class="right"><strong>${money(b.amount)}</strong> <button class="ghost" data-bill="${b.id}">Edit</button></div></div>`,'No bills yet.')+'<p class="tiny muted">Recurring dates are projected in the calendar above.</p>')+fmShell()}
 function settings(){return `<div class="stack">${panel('Appearance',FolioThemes.markup())}${propertyPanel()}${amazonPanel()}${gmailPanel()}${panel('Data health and sync history','<div id="dataHealth" role="status">Checking local workspace…</div>')}${panel('Categories and tags',`<p>Add labels, change colors, or remove labels from selection lists. Existing transaction assignments are preserved. Removed labels can be restored.</p><button class="secondary" id="labelEditor">Manage categories &amp; tags</button>`)}${panel('Import Rocket Money CSV',`<p>${(state.sandbox||state.live)?'CSV imports are disabled in connected workspaces until reconciliation is supported.':'Preview a local export before importing. Existing matching rows are skipped, and categories, notes, tags and exclusions are retained.'}</p><input type="file" id="csvfile" accept=".csv,text/csv" aria-label="Choose Rocket Money CSV"><button id="preview" class="secondary" ${(state.sandbox||state.live)?'disabled':''}>Preview import</button><div id="importResult" class="muted"></div>`)}${panel('Data export',`<p>Export your transaction register as CSV.</p><a href="/api/export">Download transactions</a>`)}${panel('Transaction edit history',lines(state.audit,a=>`<div class="line"><div>Transaction #${a.tx_id}<small>${esc(dateDisplay(a.changed_at))} UTC</small></div><button class="ghost" data-undo="${a.id}">Undo</button></div>`,'No edits yet.'))}${plaidPanel()}</div>`}
 // Keep the original routes and delegated data-go handlers for every destination.
+// Use the same route groups and delegated handlers on phones.
+const phoneLayout = matchMedia('(max-width:700px)');
+const phoneLabels = {Overview:'Home', Transactions:'Activity', Accounts:'Accounts', Planning:'Plan'};
+function phoneMenu(nav, active) {
+  const more=$('mobileMore');
+  if (!$('morePages')) {
+    for (const b of nav.children) {
+      const label=phoneLabels[b.dataset.go];
+      if(label){
+        const short=document.createElement('span');
+        short.className='phone-label';
+        short.textContent=label;
+        b.append(short);
+        b.classList.add('phone-tab');
+      }
+    }
+    nav.insertAdjacentHTML('beforeend',`<button type="button" id="morePages" popovertarget="mobileMore">
+      <svg aria-hidden="true" width="20" height="19" viewBox="0 0 20 19" fill="currentColor">
+      <circle cx="3" cy="10" r="2"/><circle cx="10" cy="10" r="2"/><circle cx="17" cy="10" r="2"/></svg>More</button>`);
+    more.innerHTML=shellGroups.filter(([root])=>!phoneLabels[root]).map(([root,label,,...children])=>
+      [root,...children].map(p=>`<button type="button" class="secondary" data-go="${esc(p)}">${esc(p===root&&root!=='Bills'?label:p)}</button>`).join('')
+    ).join('');
+    more.addEventListener('click',e=>{if(e.target.closest('button'))more.hidePopover()});
+    phoneLayout.addEventListener('change',()=>{if(more.matches(':popover-open'))more.hidePopover()});
+  }
+  $('morePages').classList.toggle('active',!phoneLabels[active]);
+  for(const item of more.children){
+    if(item.dataset.go===page)item.setAttribute('aria-current','page');
+    else item.removeAttribute('aria-current');
+  }
+}
+
+// Tables are rendered asynchronously by Planning, Payments and order review.
+// Only copy column headings. Keep original inputs, IDs and event bindings.
+function labelPhoneTable(table){
+  const headers=table.tHead?.rows[0]?.cells;
+  if(!headers)return;
+  for(const body of table.tBodies)for(const row of body.rows){
+    for(const cell of row.cells){
+      const label=headers[cell.cellIndex]?.textContent.trim();
+      if(label && cell.colSpan===1)cell.dataset.column=label;
+    }
+  }
+  table.classList.add('phone-records');
+}
+function preparePhoneTables(root){
+  if(!phoneLayout.matches)return;
+  const selector='.tablewrap table:not(.tx-table):not(.phone-records)';
+  if(root.matches(selector))labelPhoneTable(root);
+  root.querySelectorAll(selector).forEach(labelPhoneTable);
+}
+new MutationObserver(changes=>{
+  if(!phoneLayout.matches)return;
+  for(const change of changes)for(const node of change.addedNodes){
+    if(node.nodeType===1)preparePhoneTables(node);
+  }
+}).observe($('content'),{childList:true,subtree:true});
+phoneLayout.addEventListener('change',()=>preparePhoneTables($('content')));
+
 const shellGroups = [
   ['Overview', 'Overview', 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'],
   ['Transactions', 'Transactions', 'M3 7h18l-4-4M21 17H3l4 4', 'Rules'],
@@ -99,11 +158,7 @@ function renderShell() {
     if (button.dataset.go === page) button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
   }
-  if (matchMedia('(max-width:700px)').matches) {
-    const current = nav.querySelector('.active');
-    if (current.offsetLeft < nav.scrollLeft || current.offsetLeft + current.offsetWidth > nav.scrollLeft + nav.clientWidth)
-      nav.scrollLeft = current.offsetLeft - 12;
-  }
+  phoneMenu(nav,root);
 }
 function setCompact(compact) {
   document.body.classList.toggle('compact', compact);
@@ -196,7 +251,7 @@ document.body.addEventListener('click',async e=>{let b=e.target.closest('button'
   txPage=1;
   navigate('Transactions');
 }
-if(d.go)navigate(d.go);if(d.period)await changeOverviewPeriod(d.period);if(d.quick){const t=(page==='Transactions'?txRows:state.transactions).find(t=>t.id==d.tx);if(!t)throw Error('Transaction not available; refresh and retry.');quickLabel(t,d.quick)}if(d.edit){const t=(page==='Transactions'?txRows:state.transactions).find(t=>t.id==d.edit);if(!t)throw Error('Transaction not available; refresh and retry.');txEditor(t)}if(d.txPage){txPage=Number(d.txPage);filterTx()}if(d.amazonUnlink){if(window.confirm('Remove the order reference? Existing notes will remain editable and this order will not be matched automatically again.')){await api('amazon/unlink/'+d.amazonUnlink,'POST');await refresh();notice('Order unlinked. Notes preserved.')}}if(d.amazonInvoice){const t=(page==='Transactions'?txRows:state.transactions).find(x=>x.id==d.amazonInvoice);if(t)amazonInvoice(t)}if(b.id==='amazonPreview'){await amazonPreview()}if(b.id==='propertyEdit')propertyEditor();if(b.id==='labelEditor')labelEditor();if(d.account)accountEditor(state.accounts.find(t=>t.id==d.account));if(d.bill)billEditor(state.bills.find(t=>t.id==d.bill));if(d.undo){await api('audit/'+d.undo+'/undo','POST');await refresh();notice('Edit reversed.')}if(b.id==='plaidLink'){await startLink(b)}if(d.liabilitiesConsent){await authorizeLiabilities(b,d.liabilitiesConsent)}if(d.cardSuffixes){await retrieveCardSuffixes(b,d.cardSuffixes)}if(b.id==='backfillReview'){await backfillEditor()}if(d.sync||b.id==='syncAll'){await manualSync(d.sync)}if(b.id==='preview'){const f=$('csvfile').files[0];if(!f)throw Error('Choose a CSV file first.');if(f.size>12000000)throw Error('CSV is too large.');const text=await f.text(),r=await api('import/rocketmoney','POST',{text,confirm:false});$('importResult').innerHTML=`<p>${r.rows} rows · ${r.new} new · ${r.duplicates} already imported</p><p>${esc(r.warning)}</p><button id="confirmImport">Import ${r.new} new rows</button>`;$('confirmImport').onclick=async()=>{try{const r=await api('import/rocketmoney','POST',{text,confirm:true});await refresh();notice(`Imported ${r.imported} transactions.`)}catch(err){notice(err.message)}}}}catch(err){notice(err.message)}});
+if(d.go){navigate(d.go);if(phoneLayout.matches)window.scrollTo(0,0)}if(d.period)await changeOverviewPeriod(d.period);if(d.quick){const t=(page==='Transactions'?txRows:state.transactions).find(t=>t.id==d.tx);if(!t)throw Error('Transaction not available; refresh and retry.');quickLabel(t,d.quick)}if(d.edit){const t=(page==='Transactions'?txRows:state.transactions).find(t=>t.id==d.edit);if(!t)throw Error('Transaction not available; refresh and retry.');txEditor(t)}if(d.txPage){txPage=Number(d.txPage);filterTx()}if(d.amazonUnlink){if(window.confirm('Remove the order reference? Existing notes will remain editable and this order will not be matched automatically again.')){await api('amazon/unlink/'+d.amazonUnlink,'POST');await refresh();notice('Order unlinked. Notes preserved.')}}if(d.amazonInvoice){const t=(page==='Transactions'?txRows:state.transactions).find(x=>x.id==d.amazonInvoice);if(t)amazonInvoice(t)}if(b.id==='amazonPreview'){await amazonPreview()}if(b.id==='propertyEdit')propertyEditor();if(b.id==='labelEditor')labelEditor();if(d.account)accountEditor(state.accounts.find(t=>t.id==d.account));if(d.bill)billEditor(state.bills.find(t=>t.id==d.bill));if(d.undo){await api('audit/'+d.undo+'/undo','POST');await refresh();notice('Edit reversed.')}if(b.id==='plaidLink'){await startLink(b)}if(d.liabilitiesConsent){await authorizeLiabilities(b,d.liabilitiesConsent)}if(d.cardSuffixes){await retrieveCardSuffixes(b,d.cardSuffixes)}if(b.id==='backfillReview'){await backfillEditor()}if(d.sync||b.id==='syncAll'){await manualSync(d.sync)}if(b.id==='preview'){const f=$('csvfile').files[0];if(!f)throw Error('Choose a CSV file first.');if(f.size>12000000)throw Error('CSV is too large.');const text=await f.text(),r=await api('import/rocketmoney','POST',{text,confirm:false});$('importResult').innerHTML=`<p>${r.rows} rows · ${r.new} new · ${r.duplicates} already imported</p><p>${esc(r.warning)}</p><button id="confirmImport">Import ${r.new} new rows</button>`;$('confirmImport').onclick=async()=>{try{const r=await api('import/rocketmoney','POST',{text,confirm:true});await refresh();notice(`Imported ${r.imported} transactions.`)}catch(err){notice(err.message)}}}}catch(err){notice(err.message)}});
 let syncBusy=false;
 async function manualSync(item){if(syncBusy)return;syncBusy=true;document.querySelectorAll('[data-sync],#syncAll'+(page==='Overview'?',#primary':'')).forEach(b=>b.disabled=true);try{const r=await api(item?'plaid/sync/'+encodeURIComponent(item):'plaid/sync-all','POST');await refresh();notice(item?`Synced: ${r.accounts} accounts, ${r.added} new, ${r.modified} updated, ${r.removed} removed, ${r.skipped} skipped, ${r.backfill_pending||0} held for historical review.`:`Sync complete: ${r.succeeded} succeeded, ${r.failed} failed. Check each institution for details.`)}catch(err){try{await refresh()}catch{}notice(err.message)}finally{syncBusy=false;document.querySelectorAll('[data-sync],#syncAll'+(page==='Overview'?',#primary':'')).forEach(b=>b.disabled=!state.plaid.configured||(b.id==='primary'&&!state.plaid.items?.length))}}
 async function backfillEditor(){
