@@ -484,3 +484,24 @@ html.shielded #privacyShield {
   #lockNow {margin:0}
   #lockNow,#privacyToggle {font-size:13px;padding-inline:9px}
 }
+
+.match-summary,.task-main {display:flex;align-items:center;gap:12px;justify-content:space-between}
+.match-summary {flex-wrap:wrap;padding-bottom:12px}
+.transfer-task {padding:14px 0;border-top:1px solid var(--line)}
+#planningBody .task-main label.plan-check {flex:1;min-width:0;margin:0;color:var(--text);flex-wrap:nowrap}
+.task-main .plan-check span {overflow-wrap:anywhere}
+.task-main .plan-check strong {white-space:nowrap}
+.task-info {margin-left:1.7rem;color:var(--muted);font-size:.9rem}
+.bank-match summary {color:var(--accent);cursor:pointer;font-weight:600}
+.bank-match div {padding:4px 0}
+.bank-match b {float:right}
+#planningBody button.copy-amount {width:auto;min-width:108px;padding:7px 10px;font-size:.85rem}
+@media(max-width:700px){
+ .transfer-task {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center}
+ .task-main {display:contents}
+ #planningBody .task-main label.plan-check {grid-column:1/-1}
+ .task-info {grid-area:2/1;font-size:.84rem}
+ .task-info:has(details[open]) {grid-column:1/-1}
+ #planningBody button.copy-amount {grid-column:2;grid-row:2;min-height:44px;justify-self:end}
+ .transfer-task:has(details[open]) button.copy-amount {grid-row:3!important}
+}

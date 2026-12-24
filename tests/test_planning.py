@@ -10,6 +10,64 @@ START=(date.today()-timedelta(days=28)).isoformat()
 NEXT=(date.today()-timedelta(days=14)).isoformat()
 
 class PlanningTests(unittest.TestCase):
+    def plan_transfer(self,aid=2,amount=2500):
+        self.client.post(self.url('/item'),json=dict(name='Set aside',kind='contribution',account=aid,category='Savings',amount=amount,confirmed=True)).raise_for_status()
+    def bank_leg(self,account,n,days=0,category='Internal Transfer'):
+        tx=self.insert(n,account,category,(date.fromisoformat(START)+timedelta(days=days)).isoformat())
+        with m.db() as c:c.execute("UPDATE transactions SET external_key='plaid:test:'||id WHERE id=?",(tx,))
+        return tx
+    def test_auto_match_and_dismiss(self):
+        self.plan_transfer(amount=2000)
+        self.plan_transfer(amount=500)
+        debit=self.bank_leg(1,-2500,category='Uncategorized')
+        with m.db() as c:c.execute("UPDATE transactions SET merchant='Transfer To Checking' WHERE id=?",(debit,))
+        self.assertEqual(self.get()['tasks'][0]['status'],'debit')
+        credit=self.bank_leg(2,2500,3)
+        d=self.get()
+        task=d['tasks'][0]
+        self.assertTrue(task['complete'])
+        self.assertEqual([r['id'] for r in task['evidence']],[debit,credit])
+        self.assertEqual(d['totals']['direct_spending'],0)
+        self.assertTrue(all(a['projected']==a['balance'] for a in d['accounts']))
+        for value,status in [(False,'dismissed'),(True,'verified')]:
+            self.client.put(self.url('/task/'+task['key']),json=dict(complete=value,signature=task['signature'])).raise_for_status()
+            self.assertEqual(self.get()['tasks'][0]['status'],status)
+        self.plan_transfer(amount=500)
+        self.assertTrue(self.get()['tasks'][0]['changed'])
+    def test_ambiguous_records(self):
+        self.plan_transfer()
+        self.bank_leg(1,-2500)
+        self.bank_leg(2,2500,14)
+        self.bank_leg(2,2500,category='Salary')
+        self.bank_leg(4,2500)
+        self.insert(2500,2,'Internal Transfer')
+        self.assertEqual(self.get()['tasks'][0]['status'],'debit')
+        self.bank_leg(2,2500,5)
+        self.assertEqual(self.get()['tasks'][0]['status'],'review')
+        self.bank_leg(2,2500)
+        self.assertFalse(self.get()['tasks'][0]['complete'])
+    def test_shared_debit(self):
+        for aid in (2,4):
+            self.plan_transfer(aid)
+            self.bank_leg(aid,2500)
+        self.bank_leg(1,-2500)
+        self.assertEqual([t['status'] for t in self.get()['tasks']],['review','review'])
+    def test_removed_record_and_snapshot(self):
+        self.plan_transfer()
+        self.bank_leg(1,-2500)
+        tx=self.bank_leg(2,2500)
+        self.client.post(self.url('/close'),json={'confirm':True}).raise_for_status()
+        with m.db() as c:c.execute('INSERT INTO plaid_removed VALUES(?)',(tx,))
+        self.assertTrue(self.get()['tasks'][0]['complete'])
+        self.client.post(self.url('/reopen'),json={'confirm':True}).raise_for_status()
+        self.assertFalse(self.get()['tasks'][0]['complete'])
+    def test_icon_assets(self):
+        for icon in self.client.get('/static/folio.webmanifest').json()['icons']:
+            data=self.client.get(icon['src']).content
+            self.assertEqual(data[:8],b'\x89PNG\r\n\x1a\n')
+            self.assertEqual(int.from_bytes(data[16:20],'big'),int(icon['sizes'].split('x')[0]))
+        self.assertEqual(self.client.get('/apple-touch-icon.png').content,self.client.get('/static/folio-icon-180.png').content)
+
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
         for key in ('DB','DEMO','LIVE','SANDBOX'):self.addCleanup(setattr,m,key,getattr(m,key))

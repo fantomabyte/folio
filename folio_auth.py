@@ -18,7 +18,9 @@ TICKET = '__Host-folio-challenge'
 sessions = {}
 challenges = {}
 failed = deque()
-public = {'/static/unlock.js','/static/unlock.css','/static/folio.svg',
+public = {'/apple-touch-icon.png','/apple-touch-icon-precomposed.png',
+          '/static/folio-icon-180.png','/static/folio-icon-192.png','/static/folio-icon-512.png',
+          '/static/unlock.js','/static/unlock.css','/static/folio.svg',
           '/static/folio-touch.png','/static/folio.webmanifest'}
 pages = {'/','/Overview/','/Transactions/','/Accounts/','/Bills/','/Budgets/',
          '/Recurring/','/Reports/','/Rules/','/Planning/','/Payments/','/Settings/'}

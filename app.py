@@ -32,7 +32,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.7.0-beta.12', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.7.0-beta.13', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -159,6 +159,10 @@ class Import(BaseModel):
 @app.get('/Payments/')
 @app.get('/Settings/')
 def home(): return FileResponse(ROOT/'static'/'index.html')
+@app.get('/apple-touch-icon.png')
+@app.get('/apple-touch-icon-precomposed.png')
+def touch_icon():return FileResponse(ROOT/'static'/'folio-icon-180.png')
+
 app.mount('/static', GZipMiddleware(StaticFiles(directory=ROOT/'static'),minimum_size=1024,compresslevel=4),name='static')
 
 def rows(c,sql,args=()): return [dict(r) for r in c.execute(sql,args)]

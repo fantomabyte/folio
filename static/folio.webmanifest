@@ -7,7 +7,20 @@
   "display": "standalone",
   "background_color": "#101722",
   "icons": [
-    {"src": "/static/folio.svg", "sizes": "any", "type": "image/svg+xml"},
-    {"src": "/static/folio-touch.png", "sizes": "180x180", "type": "image/png"}
+    {
+      "src": "/static/folio-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/static/folio-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/static/folio-icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
   ]
 }

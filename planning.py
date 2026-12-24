@@ -3,6 +3,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 import hashlib
+import re
 import json
 from typing import Literal
 from fastapi import HTTPException, Query
@@ -84,6 +85,49 @@ def payoff(balance,apr_bps,payment):
 def deposits(c,start,p):
     return rows(c,"SELECT id,posted,merchant,amount FROM transactions t WHERE account_id=? AND amount>0 AND posted BETWEEN ? AND ? AND lower(category) NOT IN ('internal transfer','internal transfers','savings transfer','savings transfers') AND NOT EXISTS(SELECT 1 FROM plaid_removed WHERE tx_id=t.id) AND NOT EXISTS(SELECT 1 FROM pp_deposit WHERE tx_id=t.id AND period<>?) ORDER BY posted,t.id",(p['source'],(day(start)-timedelta(days=3)).isoformat(),end(start).isoformat(),start))
 
+def reconcile(c,start,tasks,done,items):
+    """Derive matches from current bank records. Never mutate transactions."""
+    legs=defaultdict(list)
+    for r in rows(c,"""SELECT id,account_id,posted,amount,category,merchant FROM transactions t
+            WHERE posted BETWEEN ? AND ? AND external_key GLOB 'plaid:*' AND ignored!='everything'
+            AND NOT EXISTS(SELECT 1 FROM plaid_removed WHERE tx_id=t.id)
+            AND NOT EXISTS(SELECT 1 FROM pp_deposit WHERE tx_id=t.id)
+            AND NOT EXISTS(SELECT 1 FROM tx_splits WHERE tx_id=t.id)""",
+            (start,min(end(start),date.today()).isoformat())):
+        cat=r['category'].strip().lower()
+        if cat in ('internal transfer','internal transfers','savings transfer','savings transfers') or (
+                cat=='uncategorized' and re.search(r'\b(?:transfer|xfer|transfr)\s+(?:from|to)\b',r['merchant'],re.I)):
+            legs[r['account_id'],r['amount']].append(r)
+    routes=[t for t in tasks if t['kind']=='Transfer']
+    uses=defaultdict(int)
+    for t in routes:
+        uses[t['source'],-t['amount']]+=1
+        uses[t['destination'],t['amount']]+=1
+    for item in items:
+        if item['autopay'] and item['kind']=='contribution':
+            uses[item['account'],item['amount']]+=1
+            # A scheduled withdrawal could also explain a matching debit.
+            for src in {t['source'] for t in routes}:
+                uses[src,-item['amount']]+=1
+    for t in routes:
+        debit=(t['source'],-t['amount'])
+        credit=(t['destination'],t['amount'])
+        a,b=legs[debit],legs[credit]
+        if done.get(t['key'])=='skip:'+t['signature']:
+            t.update(changed=False,status='dismissed')
+            continue
+        if t['changed'] or not (a or b):continue
+        if len(a)>1 or len(b)>1 or uses[debit]>1 or uses[credit]>1:
+            t['status']='review'
+        elif not a or not b:
+            t['status']='debit' if a else 'credit'
+        elif abs((day(a[0]['posted'])-day(b[0]['posted'])).days)>3:
+            t['status']='review'
+        else:
+            t.update(status='verified' if t['complete'] else 'matched',complete=True,evidence=[
+                {k:r[k] for k in ('id','posted','amount','account_id')} for r in (a[0],b[0])])
+
+
 def checklist(c,start,moves,items,names):
     done=dict(c.execute('SELECT task,signature FROM pp_done WHERE period=?',(start,)))
     tasks=[]
@@ -101,6 +145,7 @@ def checklist(c,start,moves,items,names):
     for item in items:
         if item['kind']=='bill' and not item['autopay'] and item['amount']>0:
             add(f"bill-{item['id']}-{item['account']}",'Bill',item['account'],item['name'],[(item['name'],item['amount'])])
+    reconcile(c,start,tasks,done,items)
     return tasks
 
 class Completion(BaseModel):
@@ -133,10 +178,6 @@ def dashboard(c,start,search='',offset=0):
             if aid==p['source'] and part['ignored'] not in ('budget','everything'): category_actual[part['category']]+=n
     # Cash purchases already posted during the period count as actual spending,
     # never as a second proposed transfer. Plan items are planned, not posted.
-    direct=0
-    for r in rows(c,"SELECT amount,category,ignored FROM effective_transactions t WHERE account_id=? AND posted BETWEEN ? AND ? AND NOT EXISTS(SELECT 1 FROM plaid_removed WHERE tx_id=t.id)",(p['source'],start,min(stop,date.today().isoformat()))):
-        if r['category'].strip().lower() in TRANSFERS or r['ignored'] in ('everything','budget'):continue
-        if r['amount']<0:direct-=r['amount'];category_actual[r['category']]-=r['amount']
     moves=[];delta=defaultdict(int); planned=0;planned_categories=defaultdict(int);to_bills=0;to_other=0
     def move(src,dst,n,reason,automatic=False):
         if n<=0 or src==dst:return
@@ -166,6 +207,16 @@ def dashboard(c,start,search='',offset=0):
         if n>0 and names.get(payer,{}).get('kind')=='cash':move(payer,card,n,'Pay selected charges on '+names[card]['name'])
     # The paycheck itself may already be included in current bank balances.
     # Never add it to projections a second time.
+    tasks=checklist(c,start,moves,items,names)
+    matched=set()
+    for task in tasks:
+        for leg in task.get('evidence',[]):
+            matched.add(leg['id'])
+            delta[leg['account_id']]-=leg['amount']
+    direct=0
+    for r in rows(c,"SELECT id,amount,category,ignored FROM effective_transactions t WHERE account_id=? AND posted BETWEEN ? AND ? AND NOT EXISTS(SELECT 1 FROM plaid_removed WHERE tx_id=t.id)",(p['source'],start,min(stop,date.today().isoformat()))):
+        if r['id'] in matched or r['category'].strip().lower() in TRANSFERS or r['ignored'] in ('everything','budget'):continue
+        if r['amount']<0:direct-=r['amount'];category_actual[r['category']]-=r['amount']
     debit_alloc=funds[p['source']];used=planned+debit_alloc+direct
     for b in budgets:
         b['actual']=category_actual[b['category']];b['remaining']=b['amount']-b['actual'];b['planned']=planned_categories[b['category']];b['remaining_after_plan']=b['remaining']-b['planned']
@@ -208,7 +259,6 @@ def dashboard(c,start,search='',offset=0):
     selected=linked[0] if linked else None
     if linked and not any(t['id']==selected and t['amount']==p['paycheck'] for t in payroll):
         issues.append('Linked paycheck changed or is unavailable. Choose another deposit or unlink it.')
-    tasks=checklist(c,start,moves,items,names)
     return {'period':p,'selected_deposit':selected,'tasks':tasks,'end':stop,'accounts':accounts,'routes':routes,'items':items,'reimbursements':reimbursements,'budgets':budgets,'assignments':assignments,'candidates':candidates,'candidate_total':total,'offset':offset,'payroll_candidates':payroll,'funds':dict(funds),'cards':dict(card_totals),'moves':moves,'issues':issues,'warnings':warnings,'buckets':{'to_bills':to_bills,'to_other':to_other,'already_spent':direct},'totals':{'paycheck':p['paycheck'],'planned':planned,'debit_allocated':debit_alloc,'direct_spending':direct,'remaining':p['paycheck']-used,'card_charges':sum(card_totals.values())},'archived_snapshot':False}
 
 
@@ -327,11 +377,14 @@ def install(app,db,init):
             c.execute('BEGIN IMMEDIATE')
             period(c,start,True)
             d=dashboard(c,start)
-            if not any(t['key']==key and t['signature']==v.signature for t in d['tasks']):
+            task=next((t for t in d['tasks'] if t['key']==key and t['signature']==v.signature),None)
+            if not task:
                 fail('Plan changed. Refresh before marking this payment.',409)
             c.execute('DELETE FROM pp_done WHERE period=? AND task=?',(start,key))
             if v.complete:c.execute('INSERT INTO pp_done VALUES(?,?,?)',(start,key,v.signature))
-            audit(c,start,'Update checklist',dict(key=key,**v.model_dump()))
+            elif task.get('status') in ('matched','verified'):
+                c.execute('INSERT INTO pp_done VALUES(?,?,?)',(start,key,'skip:'+v.signature))
+            audit(c,start,'Update checklist' ,dict(key=key,**v.model_dump()))
         return {'ok':True}
 
     @app.delete('/api/planning/period/{start}/budget')
