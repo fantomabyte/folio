@@ -30,7 +30,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.7.0-beta.7', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.7.0-beta.8', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -122,6 +122,7 @@ class Tx(BaseModel):
     ignored: str=''
     tags: str=''
 class Edit(BaseModel):
+    reporting_date: date|None=None
     category: str
     note: str=''
     ignored: str=''
@@ -160,7 +161,7 @@ def check_ignore(v):
 def state():
     init()
     with db() as c:
-        return {'demo':DEMO,'sandbox':SANDBOX,'live':LIVE,'accounts':rows(c,'SELECT * FROM accounts ORDER BY id'),'transactions':splits.attach(c,rows(c,'SELECT t.*,a.name account_name FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id) ORDER BY posted DESC,t.id DESC')),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50')}
+        return {'demo':DEMO,'sandbox':SANDBOX,'live':LIVE,'accounts':rows(c,'SELECT * FROM accounts ORDER BY id'),'transactions':splits.attach(c,rows(c,'SELECT t.*,a.name account_name FROM register_transactions t JOIN accounts a ON a.id=t.account_id WHERE NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id) ORDER BY reporting_date DESC,t.id DESC')),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50')}
 
 @app.post('/api/accounts')
 def add_account(a:Account):
@@ -188,16 +189,39 @@ def add_tx(t:Tx):
         apply_new_rule(c,id)
         return {'id':id}
 
+def edit_snapshot(c,id,include_date):
+    row=c.execute('SELECT category,note,ignored,tags FROM transactions WHERE id=?',(id,)).fetchone()
+    if not row:raise HTTPException(404,'Transaction not found')
+    data=dict(row)
+    if include_date:
+        override=c.execute('SELECT reporting_date FROM tx_dates WHERE tx_id=?',(id,)).fetchone()
+        data['reporting_date']=override[0] if override else None
+    return data
+
+def write_edit(c,id,data):
+    c.execute('UPDATE transactions SET category=?,note=?,ignored=?,tags=? WHERE id=?',
+              (*[data[k] for k in ('category','note','ignored','tags')],id))
+    if 'reporting_date' in data:
+        if data['reporting_date'] is None:
+            c.execute('DELETE FROM tx_dates WHERE tx_id=?',(id,))
+        else:
+            c.execute('INSERT OR REPLACE INTO tx_dates VALUES(?,?)',(id,data['reporting_date']))
+
 @app.patch('/api/transactions/{id}')
 def edit_tx(id:int,e:Edit):
     check_ignore(e.ignored)
     with db() as c:
-        old=c.execute('SELECT category,note,ignored,tags FROM transactions WHERE id=?',(id,)).fetchone()
-        if old is None: raise HTTPException(404,'Transaction not found')
-        new=e.model_dump()
-        if dict(old)!=new:
-            c.execute('UPDATE transactions SET category=?,note=?,ignored=?,tags=? WHERE id=?',(e.category,e.note,e.ignored,e.tags,id))
-            c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(id,json.dumps(dict(old)),json.dumps(new)))
+        c.execute('BEGIN IMMEDIATE')
+        dated='reporting_date' in e.model_fields_set
+        old=edit_snapshot(c,id,dated)
+        new=e.model_dump(mode='json')
+        if not dated:
+            new.pop('reporting_date')
+        elif new['reporting_date']==c.execute('SELECT posted FROM transactions WHERE id=?',(id,)).fetchone()[0]:
+            new['reporting_date']=None
+        if old!=new:
+            write_edit(c,id,new)
+            c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(id,json.dumps(old),json.dumps(new)))
     return {'ok':True}
 
 class QuickLabel(BaseModel):
@@ -232,6 +256,7 @@ def quick_label(id:int,v:QuickLabel):
 @app.post('/api/audit/{id}/undo')
 def undo(id:int):
     with db() as c:
+        c.execute('BEGIN IMMEDIATE')
         a=c.execute('SELECT * FROM audit WHERE id=?',(id,)).fetchone()
         if a is None: raise HTTPException(404,'Change not found')
         if 'split' in json.loads(a['after_json']):
@@ -241,10 +266,10 @@ def undo(id:int):
             splits.restore(c,a['tx_id'],old)
             c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(a['tx_id'],a['after_json'],a['before_json']))
             return {'ok':True}
-        current=c.execute('SELECT category,note,ignored,tags FROM transactions WHERE id=?',(a['tx_id'],)).fetchone()
-        if current is None or dict(current)!=json.loads(a['after_json']): raise HTTPException(409,'Transaction has changed since this edit')
-        old=json.loads(a['before_json'])
-        c.execute('UPDATE transactions SET category=?,note=?,ignored=?,tags=? WHERE id=?',(*[old[k] for k in ('category','note','ignored','tags')],a['tx_id']))
+        after=json.loads(a['after_json'])
+        if edit_snapshot(c,a['tx_id'],'reporting_date' in after)!=after:
+            raise HTTPException(409,'Transaction has changed since this edit')
+        write_edit(c,a['tx_id'],json.loads(a['before_json']))
         c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(a['tx_id'],a['after_json'],a['before_json']))
     return {'ok':True}
 
@@ -295,8 +320,8 @@ def import_csv(data:Import):
 def export():
     init()
     with db() as c:
-        data=rows(c,'SELECT posted,account_id,merchant,amount,category,note,ignored,tags,(SELECT parts FROM tx_splits WHERE tx_id=transactions.id) splits,(SELECT bank_amount FROM tx_splits WHERE tx_id=transactions.id) split_bank_amount FROM transactions WHERE NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=transactions.id) ORDER BY posted DESC')
-    out=io.StringIO(); fields=['posted','account_id','merchant','amount','category','note','ignored','tags','splits','split_bank_amount']; w=csv.DictWriter(out,fieldnames=fields); w.writeheader()
+        data=rows(c,'SELECT posted,account_id,merchant,amount,category,note,ignored,tags,(SELECT parts FROM tx_splits WHERE tx_id=transactions.id) splits,(SELECT bank_amount FROM tx_splits WHERE tx_id=transactions.id) split_bank_amount,coalesce((SELECT reporting_date FROM tx_dates WHERE tx_id=transactions.id),posted) reporting_date FROM transactions WHERE NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=transactions.id) ORDER BY posted DESC')
+    out=io.StringIO(); fields=['posted','account_id','merchant','amount','category','note','ignored','tags','splits','split_bank_amount','reporting_date']; w=csv.DictWriter(out,fieldnames=fields); w.writeheader()
     for r in data:
         r['amount']=str(Decimal(r['amount'])/100)
         # Protect spreadsheet users against imported formula strings.

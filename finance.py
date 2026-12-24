@@ -90,8 +90,10 @@ def dicts(c,sql,args=()):
 
 
 def eligible(c,start,end,*,bank_records=False):
-    table='transactions' if bank_records else 'effective_transactions'
-    return dicts(c,'SELECT t.id,t.account_id,t.posted,t.merchant,t.amount,t.category FROM '+table+' t WHERE '+INCLUDED+' AND t.posted>=? AND t.posted<? AND t.amount<>0',(*TRANSFER,start.isoformat(),end.isoformat()))
+    table,field=('transactions','posted') if bank_records else ('reporting_allocations','reporting_date')
+    return dicts(c,f'''SELECT t.id,t.account_id,t.{field} AS posted,t.merchant,t.amount,t.category
+        FROM {table} t WHERE {INCLUDED} AND t.{field}>=? AND t.{field}<? AND t.amount<>0''',
+        (*TRANSFER,start.isoformat(),end.isoformat()))
 
 
 def totals(rows):

@@ -31,6 +31,51 @@ class TransactionEnhancements(unittest.TestCase):
     def txs(self):return self.client.get('/api/state').json()['transactions']
     def report(self):return self.client.get('/api/finance').json()
 
+    def test_mortgage_reporting_date(self):
+        first=self.tx(merchant='Mortgage',category='Housing')
+        self.tx(merchant='Mortgage',category='Housing')
+        prev=finance.shift_month(date.today().replace(day=1),-1).isoformat()
+        url=f'/api/transactions/{first}'
+        payload={'category':'Housing','reporting_date':prev}
+        self.client.patch(url,json=payload).raise_for_status()
+        def overview(period):
+            return self.client.get('/api/workspace',params={'period':period}).json()
+        self.assertEqual(overview('current_month')['summary']['expense'],10000)
+        last=overview('last_month')
+        self.assertEqual(last['summary']['expense'],10000)
+        self.assertEqual(last['transactions'][0]['posted'],date.today().isoformat())
+        page=self.client.get('/api/transactions/page',params={'start':prev,'end':prev}).json()
+        self.assertEqual([r['id'] for r in page['transactions']],[first])
+        self.assertEqual(self.report()['summary']['expense'],10000)
+        self.assertEqual(self.client.get('/api/finance',params={'month':prev[:7]}).json()['summary']['expense'],10000)
+        exported=list(csv.DictReader(io.StringIO(self.client.get('/api/export').text)))
+        self.assertEqual(sum(row['reporting_date']==prev for row in exported),1)
+        with m.db() as c:
+            self.assertEqual(c.execute('SELECT posted FROM transactions WHERE id=?',(first,)).fetchone()[0],date.today().isoformat())
+            audit=c.execute('SELECT MAX(id) FROM audit').fetchone()[0]
+        self.client.post(f'/api/audit/{audit}/undo',json={}).raise_for_status()
+        self.assertEqual(overview('current_month')['summary']['expense'],20000)
+        self.assertEqual(overview('last_month')['summary']['expense'],0)
+
+    def test_split_date_survives_refresh_and_reset(self):
+        tx=self.tx()
+        self.split(tx).raise_for_status()
+        url=f'/api/transactions/{tx}'
+        def edit(value):
+            return self.client.patch(url,json={'category':'Shopping','reporting_date':value})
+        self.assertEqual(edit('2026-11-31').status_code,422)
+        edit('2020-11-30').raise_for_status()
+        self.client.patch(url,json={'category':'Shopping','note':'updated'}).raise_for_status()
+        with m.db() as c:
+            c.execute("UPDATE transactions SET posted='2020-12-01' WHERE id=?",(tx,))
+            november=finance.eligible(c,date(2020,11,1),date(2020,12,1))
+            self.assertEqual(sum(r['amount'] for r in november),-9500)
+            self.assertFalse(finance.eligible(c,date(2020,11,1),date(2020,12,1),bank_records=True))
+        edit('2020-12-01').raise_for_status()
+        with m.db() as c:
+            self.assertIsNone(c.execute('SELECT * FROM tx_dates WHERE tx_id=?',(tx,)).fetchone())
+            self.assertEqual(sum(r['amount'] for r in finance.eligible(c,date(2020,12,1),date(2021,1,1))),-9500)
+
     def test_existing_schema_upgrade_is_idempotent(self):
         with m.db() as c:
             c.execute('DROP TABLE fm_rules');c.execute('CREATE TABLE fm_rules(id INTEGER PRIMARY KEY,merchant TEXT,direction TEXT,category TEXT,tags TEXT,ignored TEXT,enabled INTEGER)')

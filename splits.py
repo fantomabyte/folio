@@ -23,6 +23,18 @@ def ensure_schema(c):
         JOIN json_each(s.parts) p''')
 
 
+    # Keep the bank date intact for sync, reconciliation and duplicate detection.
+    c.execute('''CREATE TABLE IF NOT EXISTS tx_dates(
+        tx_id INTEGER PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,
+        reporting_date TEXT NOT NULL)''')
+    c.execute('''CREATE VIEW IF NOT EXISTS register_transactions AS
+        SELECT t.*,coalesce(d.reporting_date,t.posted) reporting_date
+        FROM transactions t LEFT JOIN tx_dates d ON d.tx_id=t.id''')
+    c.execute('''CREATE VIEW IF NOT EXISTS reporting_allocations AS
+        SELECT e.*,coalesce(d.reporting_date,e.posted) reporting_date
+        FROM effective_transactions e LEFT JOIN tx_dates d ON d.tx_id=e.id''')
+
+
 class Part(BaseModel):
     amount:int=Field(strict=True,ge=-100000000000,le=100000000000)
     category:str=Field(min_length=1,max_length=200)

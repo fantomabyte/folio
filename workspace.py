@@ -8,7 +8,7 @@ import amazon_orders
 import splits
 
 VISIBLE = 'NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id)'
-JOIN = ' FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE '+VISIBLE
+JOIN = ' FROM register_transactions t JOIN accounts a ON a.id=t.account_id WHERE '+VISIBLE
 COLS = """SELECT t.*,a.name account_name,
  (SELECT s.suffix FROM plaid_card_suffix s WHERE s.external_key=t.external_key) card_suffix,
  (SELECT l.order_id FROM amazon_order_links l WHERE l.tx_id=t.id) amazon_order_id,
@@ -17,7 +17,7 @@ COLS = """SELECT t.*,a.name account_name,
 SIZES = (10,25,50,100)
 # The register transfer toggle covers internal and savings transfers, not credit card payments.
 REGISTER_TRANSFERS = ('internal transfer','internal transfers','savings transfer','savings transfers')
-SORT_COLUMNS = {'date':'t.posted','merchant':'t.merchant COLLATE NOCASE',
+SORT_COLUMNS = {'date':'t.reporting_date','merchant':'t.merchant COLLATE NOCASE',
                 'account':'a.name COLLATE NOCASE','category':"(SELECT group_concat(e.category, ', ') FROM effective_transactions e WHERE e.id=t.id) COLLATE NOCASE",
                 'excluded':"(SELECT CASE WHEN count(DISTINCT e.ignored)>1 THEN 'mixed' ELSE min(e.ignored) END FROM effective_transactions e WHERE e.id=t.id) COLLATE NOCASE",
                 'tags':"(SELECT group_concat(e.tags, ', ') FROM effective_transactions e WHERE e.id=t.id) COLLATE NOCASE",
@@ -121,9 +121,9 @@ def install(app,db,init,rows,modes):
             prop,net=property_summary(c,accounts)
             start,end=overview_bounds(period)
             bounds=(start.isoformat(),end.isoformat())
-            groups=rows(c,"SELECT t.category, SUM(CASE WHEN t.amount>0 THEN t.amount ELSE 0 END) income, SUM(CASE WHEN t.amount<0 THEN -t.amount ELSE 0 END) expense FROM effective_transactions t WHERE "+VISIBLE+" AND t.posted>=? AND t.posted<? AND t.ignored='' AND lower(trim(t.category)) NOT IN ('internal transfer','internal transfers','credit card payment','savings transfer','savings transfers') GROUP BY t.category",bounds)
-            summary={'income':sum(r['income'] for r in groups),'expense':sum(r['expense'] for r in groups),'categories':sorted([[r['category'],r['expense']] for r in groups if r['expense']],key=lambda r:-r[1]),'uncategorized':c.execute('SELECT COUNT(DISTINCT t.id) FROM effective_transactions t WHERE '+VISIBLE+" AND t.category='Uncategorized' AND t.posted>=? AND t.posted<?",bounds).fetchone()[0],'net_worth':net,'period':period,'start':bounds[0],'end':(end-timedelta(days=1)).isoformat()}
-            return {**modes(),'accounts':accounts,'transactions':splits.attach(c,rows(c,COLS+JOIN+' AND t.posted>=? AND t.posted<? ORDER BY t.posted DESC,t.id DESC LIMIT 5',bounds)),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50'),'summary':summary,'labels':catalog(c),'property':prop}
+            groups=rows(c,"SELECT t.category, SUM(CASE WHEN t.amount>0 THEN t.amount ELSE 0 END) income, SUM(CASE WHEN t.amount<0 THEN -t.amount ELSE 0 END) expense FROM reporting_allocations t WHERE "+VISIBLE+" AND t.reporting_date>=? AND t.reporting_date<? AND t.ignored='' AND lower(trim(t.category)) NOT IN ('internal transfer','internal transfers','credit card payment','savings transfer','savings transfers') GROUP BY t.category",bounds)
+            summary={'income':sum(r['income'] for r in groups),'expense':sum(r['expense'] for r in groups),'categories':sorted([[r['category'],r['expense']] for r in groups if r['expense']],key=lambda r:-r[1]),'uncategorized':c.execute('SELECT COUNT(DISTINCT t.id) FROM reporting_allocations t WHERE '+VISIBLE+" AND t.category='Uncategorized' AND t.reporting_date>=? AND t.reporting_date<?",bounds).fetchone()[0],'net_worth':net,'period':period,'start':bounds[0],'end':(end-timedelta(days=1)).isoformat()}
+            return {**modes(),'accounts':accounts,'transactions':splits.attach(c,rows(c,COLS+JOIN+' AND t.reporting_date>=? AND t.reporting_date<? ORDER BY t.reporting_date DESC,t.id DESC LIMIT 5',bounds)),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50'),'summary':summary,'labels':catalog(c),'property':prop}
 
     @app.get('/api/transactions/page')
     def transaction_page(page:int=Query(1,ge=1),size:int=25,q:str=Query('',max_length=300),category:str=Query('',max_length=300),excluded:str='all',
@@ -143,8 +143,8 @@ def install(app,db,init,rows,modes):
         if not transfers:
             sql+=" AND EXISTS (SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND lower(trim(e.category)) NOT IN (?,?,?,?))"
             args.extend(REGISTER_TRANSFERS)
-        if start: sql+=' AND t.posted>=?'; args.append(start.isoformat())
-        if end: sql+=' AND t.posted<=?'; args.append(end.isoformat())
+        if start: sql+=' AND t.reporting_date>=?'; args.append(start.isoformat())
+        if end: sql+=' AND t.reporting_date<=?'; args.append(end.isoformat())
         # All conditions must apply to the same allocation, not different parts of a split.
         part=[]
         if category: part.append('e.category=?'); args.append(category)

@@ -393,3 +393,4 @@ html:not([data-scramble]) .tx-table tbody tr:is(:hover,:focus-within) td {backgr
   text-decoration:line-through;
   color:var(--muted);
 }
+.tx-table .posted-on small {display:block;white-space:normal;font-size:12px}
