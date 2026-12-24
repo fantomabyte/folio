@@ -173,7 +173,10 @@ const WorkspaceUI = (() => {
     const due = state.bills.filter(b=>!b.paid && b.due <= today());
     const params = new URLSearchParams({category:'Uncategorized',start,end});
     return `<div class="overview-layout beta-overview">
-      ${panel('Net worth history','<div id="worthHistory" role="status">Loading history…</div>')}
+      <div class="panel balance-widget">
+        <div class="balance-heading"><h2>Account balances</h2><div id="balanceSync"></div></div>
+        <p class="tiny">Current balances, not historical estimates.</p><div class="account-scroll" tabindex="0" role="region" aria-label="All account balances">${lines(FolioCalendar.sortAccounts(state.accounts),a=>`<div class="line"><div>${esc(a.name)}<small>${esc(a.institution)}</small></div><strong class="${a.balance<0?'negative':''}">${money(a.balance)}</strong></div>`,'Add or import accounts to get started.')}</div>
+      </div>
       ${panel('Paycheck plan','<div id="currentPlan" role="status">Loading plan…</div><button data-go="Planning">Open planning</button>')}
       </div><div class="review-strip"><strong>Needs review</strong>
       <a data-drill="1" href="${routes.Transactions}?${params}">${uncategorized} uncategorized in period</a>
