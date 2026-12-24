@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS pp_period(start TEXT PRIMARY KEY, paycheck INTEGER NO
 CREATE TABLE IF NOT EXISTS pp_deposit(period TEXT PRIMARY KEY REFERENCES pp_period(start), tx_id INTEGER UNIQUE NOT NULL);
 CREATE TABLE IF NOT EXISTS pp_done(period TEXT REFERENCES pp_period(start), task TEXT NOT NULL, signature TEXT NOT NULL, PRIMARY KEY(period,task));
 CREATE TABLE IF NOT EXISTS pp_route(period TEXT REFERENCES pp_period(start), card INTEGER REFERENCES accounts(id), payer INTEGER REFERENCES accounts(id), PRIMARY KEY(period,card));
-CREATE TABLE IF NOT EXISTS pp_item(id INTEGER PRIMARY KEY, period TEXT NOT NULL REFERENCES pp_period(start), name TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, account INTEGER NOT NULL REFERENCES accounts(id), amount INTEGER NOT NULL, confirmed INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS pp_item(id INTEGER PRIMARY KEY, period TEXT NOT NULL REFERENCES pp_period(start), name TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, account INTEGER NOT NULL REFERENCES accounts(id), amount INTEGER NOT NULL, confirmed INTEGER NOT NULL, autopay INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS pp_budget(period TEXT REFERENCES pp_period(start), category TEXT NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY(period,category));
 CREATE TABLE IF NOT EXISTS pp_funding(tx_id INTEGER PRIMARY KEY REFERENCES transactions(id), period TEXT NOT NULL REFERENCES pp_period(start), fingerprint TEXT NOT NULL, parts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pp_reimbursement(id INTEGER PRIMARY KEY, period TEXT NOT NULL REFERENCES pp_period(start), person TEXT NOT NULL, description TEXT NOT NULL, account INTEGER NOT NULL REFERENCES accounts(id), expected INTEGER NOT NULL, received INTEGER NOT NULL);
@@ -32,6 +32,8 @@ MAX = 100_000_000_000
 def ensure(c):
     for statement in SCHEMA.split(';'):
         if statement.strip(): c.execute(statement)
+    if 'autopay' not in {column[1] for column in c.execute('PRAGMA table_info(pp_item)')}:
+        c.execute('ALTER TABLE pp_item ADD COLUMN autopay INTEGER NOT NULL DEFAULT 0')
 
 
 def rows(c,sql,args=()): return [dict(r) for r in c.execute(sql,args)]
@@ -97,7 +99,7 @@ def checklist(c,start,moves,items,names):
         kind='Card payment' if names[dst]['kind']=='credit' else 'Transfer'
         add(f'route-{src}-{dst}',kind,src,dst,parts)
     for item in items:
-        if item['kind']=='bill' and item['amount']>0:
+        if item['kind']=='bill' and not item['autopay'] and item['amount']>0:
             add(f"bill-{item['id']}-{item['account']}",'Bill',item['account'],item['name'],[(item['name'],item['amount'])])
     return tasks
 
@@ -136,9 +138,12 @@ def dashboard(c,start,search='',offset=0):
         if r['category'].strip().lower() in TRANSFERS or r['ignored'] in ('everything','budget'):continue
         if r['amount']<0:direct-=r['amount'];category_actual[r['category']]-=r['amount']
     moves=[];delta=defaultdict(int); planned=0;planned_categories=defaultdict(int);to_bills=0;to_other=0
-    def move(src,dst,n,reason):
+    def move(src,dst,n,reason,automatic=False):
         if n<=0 or src==dst:return
-        moves.append({'from':src,'to':dst,'amount':n,'reason':reason});delta[src]-=n;delta[dst]+=n
+        # Automatic contributions affect projections but need no manual transfer.
+        if not automatic:
+            moves.append({'from':src,'to':dst,'amount':n,'reason':reason})
+        delta[src]-=n;delta[dst]+=n
     if names.get(p['source'],{}).get('kind')!='cash' or names.get(p['clearing'],{}).get('kind')!='cash':issues.append('Paycheck or clearing account needs review.')
     for item in items:
         n=item['amount'];aid=item['account'];planned+=n;planned_categories[item['category']]+=n
@@ -146,7 +151,7 @@ def dashboard(c,start,search='',offset=0):
         else:to_other+=n
         if names.get(aid,{}).get('kind')!='cash':issues.append('Plan item account needs review.');continue
         if not item['confirmed']:issues.append('Confirm plan item: '+item['name'])
-        move(p['source'],aid,n,item['name'])
+        move(p['source'],aid,n,item['name'],item['kind']=='contribution' and item['autopay'])
         if item['kind']=='bill':delta[aid]-=n # projected future external payment, not a bank transfer
     for (card,aid),n in sorted(groups.items()):
         payer=routes.get(card,p['clearing'])
@@ -211,7 +216,7 @@ class Config(BaseModel):
     start:date;paycheck:int=Field(strict=True,ge=0,le=MAX);source:int;clearing:int;lookback:int=Field(default=28,ge=0,le=365);copy_from:date|None=None
 class Route(BaseModel):card:int;payer:int
 class Item(BaseModel):
-    name:str=Field(min_length=1,max_length=200);kind:Literal['bill','contribution'];category:str=Field(default='Uncategorized',max_length=200);account:int;amount:int=Field(strict=True,gt=0,le=MAX);confirmed:bool=False
+    name:str=Field(min_length=1,max_length=200);kind:Literal['bill','contribution'];category:str=Field(default='Uncategorized',max_length=200);account:int;amount:int=Field(strict=True,gt=0,le=MAX);confirmed:bool=False;autopay:bool=False
 class Budget(BaseModel):category:str=Field(min_length=1,max_length=200);amount:int=Field(strict=True,ge=0,le=MAX)
 class Allocation(BaseModel):part:int=Field(ge=0,le=49);account:int;amount:int=Field(strict=True,ge=-MAX,le=MAX)
 class Funding(BaseModel):fingerprint:str=Field(min_length=64,max_length=64);parts:list[Allocation]=Field(min_length=1,max_length=100)
@@ -247,7 +252,7 @@ def install(app,db,init):
             c.execute('INSERT INTO pp_period(start,paycheck,source,clearing,lookback) VALUES(?,?,?,?,?)',(start,v.paycheck,v.source,v.clearing,v.lookback))
             if v.copy_from:
                 old=v.copy_from.isoformat();period(c,old)
-                c.execute('INSERT INTO pp_item(period,name,kind,category,account,amount,confirmed) SELECT ?,name,kind,category,account,amount,0 FROM pp_item WHERE period=?',(start,old))
+                c.execute('INSERT INTO pp_item(period,name,kind,category,account,amount,confirmed,autopay) SELECT ?,name,kind,category,account,amount,0,autopay FROM pp_item WHERE period=?',(start,old))
                 c.execute('INSERT INTO pp_budget SELECT ?,category,amount FROM pp_budget WHERE period=?',(start,old))
                 c.execute('INSERT INTO pp_route SELECT ?,card,payer FROM pp_route WHERE period=?',(start,old))
             audit(c,start,'Create period',v.model_dump(mode='json'))
@@ -279,10 +284,10 @@ def install(app,db,init):
     def save_item(start,v,id=None):
         init()
         with db() as c:
-            c.execute('BEGIN IMMEDIATE');period(c,start,True);account(c,v.account,'cash');args=(v.name.strip(),v.kind,v.category.strip(),v.account,v.amount,int(v.confirmed))
+            c.execute('BEGIN IMMEDIATE');period(c,start,True);account(c,v.account,'cash');args=(v.name.strip(),v.kind,v.category.strip(),v.account,v.amount,int(v.confirmed),int(v.autopay))
             if not args[0] or not args[2]:fail('Name and category required')
-            if id is None:id=c.execute('INSERT INTO pp_item(period,name,kind,category,account,amount,confirmed) VALUES(?,?,?,?,?,?,?)',(start,*args)).lastrowid
-            elif not c.execute('UPDATE pp_item SET name=?,kind=?,category=?,account=?,amount=?,confirmed=? WHERE period=? AND id=?',(*args,start,id)).rowcount:fail('Item not found',404)
+            if id is None:id=c.execute('INSERT INTO pp_item(period,name,kind,category,account,amount,confirmed,autopay) VALUES(?,?,?,?,?,?,?,?)',(start,*args)).lastrowid
+            elif not c.execute('UPDATE pp_item SET name=?,kind=?,category=?,account=?,amount=?,confirmed=?,autopay=? WHERE period=? AND id=?',(*args,start,id)).rowcount:fail('Item not found',404)
             audit(c,start,'Save plan item',{'id':id,**v.model_dump()})
         return {'id':id}
     @app.delete('/api/planning/period/{start}/item/{id}')

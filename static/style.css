@@ -221,5 +221,19 @@ html:not([data-scramble]) .tx-table tbody tr:is(:hover,:focus-within) td {backgr
 }
 #planningBody .period-controls {align-items:flex-end}
 #planningBody .period-controls .toolbar {align-items:flex-end; margin:0}
-#planningBody .period-controls :is(button,select) {min-height:44px; margin-bottom:0}
+#planningBody .period-controls > label {margin:0}
+#planningBody .period-controls :is(button,select) {box-sizing:border-box; height:2.8rem; min-height:44px; margin:0; padding-block:0}
 #planningBody .plan-warning {color:var(--focus)}
+
+#planningBody .charge-more {width:40px; min-height:40px; font-size:20px; line-height:1; padding:0 0 7px}
+.charge-actions {
+  position:fixed; inset:auto; margin:0; padding:5px; width:168px;
+  background:var(--panel); color:var(--text); border:1px solid var(--border);
+  border-radius:10px; box-shadow:0 6px 22px var(--bg);
+}
+.charge-actions:popover-open {display:grid; gap:2px}
+#planningBody .charge-actions button {
+  display:block; width:100%; text-align:left; border:0; padding:10px; min-height:40px;
+}
+.charge-actions button:is(:hover,:focus-visible) {background:var(--selected)}
+.charge-actions [data-plan="unfund"] {color:var(--danger)}

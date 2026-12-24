@@ -60,6 +60,21 @@ class PlanningTests(unittest.TestCase):
         self.assertFalse(self.get()['tasks'][0]['complete'])
         self.assertEqual(self.client.put(url,json=body).status_code,409)
 
+    def test_autopay_keeps_funding_and_copies(self):
+        bill=dict(name='Power',kind='bill',account=2,category='Utilities',amount=7000,confirmed=True,autopay=True)
+        savings=dict(bill,name='Reserve',kind='contribution',amount=3000)
+        for item in (bill,savings):
+            self.client.post(self.url('/item'),json=item).raise_for_status()
+        d=self.get()
+        self.assertEqual(d['totals']['planned'],10000)
+        self.assertEqual([(t['kind'],t['amount']) for t in d['tasks']],[('Transfer',7000)])
+        self.assertEqual(next(a['projected'] for a in d['accounts'] if a['id']==2),53000)
+        self.client.post('/api/planning/period',json=dict(self.config,start=NEXT,copy_from=START)).raise_for_status()
+        self.assertEqual([i['autopay'] for i in self.get(NEXT)['items']],[1,1])
+        key=next(i['id'] for i in d['items'] if i['kind']=='bill')
+        self.client.put(self.url('/item/'+str(key)),json=dict(bill,autopay=False)).raise_for_status()
+        self.assertEqual([t['kind'] for t in self.get()['tasks']],['Transfer','Bill'])
+
     def test_cent_conservation_and_account_projection(self):
         tx=self.insert();self.insert(-2000,1);self.insert(-50000,1,'Savings Transfer')
         self.assertEqual(self.funding(tx,[{'part':0,'account':1,'amount':6000},{'part':0,'account':4,'amount':4000}]).status_code,200)
