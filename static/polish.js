@@ -28,14 +28,14 @@ const FolioPolish=(()=>{
  };
  function categoryKey(name){const n=String(name).toLowerCase();const pairs=[[/auto|transport|fuel|parking|car maintenance|vehicle/,'car'],[/charit|donation/,'heart'],[/cash|check|income|salary|payroll/,'cash'],[/dining|restaurant|coffee|food & drink/,'dining'],[/entertain|recreat|hobb|music|game/,'entertainment'],[/grocer/,'cart'],[/health|wellness|fitness|medical|pharmacy/,'health'],[/shop|cloth|personal care/,'bag'],[/travel|vacation/,'plane'],[/housing|mortgage|rent|home/,'home'],[/bill|utilit|insurance|tax|fee/,'bill'],[/gift/,'gift'],[/educat|school|tuition|childcare/,'education'],[/credit card payment/,'card'],[/loan|debt/,'loan'],[/buffer|emergency|emf/,'buffer'],[/invest/,'invest'],[/saving/,'savings'],[/transfer/,'transfer'],[/software|tech|electron/,'tech'],[/pet/,'pet'],[/business|work/,'work']];return pairs.find(([re])=>re.test(n))?.[1]||'other';}
  function categoryIcon(name){return `<svg class="category-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${icons[categoryKey(name)]}</svg>`;}
- // The oldest successful sync is the conservative age of the whole portfolio.
+ // The latest success reflects partial syncs too.
  function syncText(items,now=Date.now()){
   if(!items?.length)return {text:'No accounts linked',title:''};
   const dates=items.map(i=>i.synced_at?Date.parse(String(i.synced_at).replace(' ','T')+(/(?:Z|[+-]\d\d:\d\d)$/.test(i.synced_at)?'':'Z')):NaN);
-  if(dates.some(d=>!Number.isFinite(d)))return {text:'Some accounts not yet synced',title:'At least one institution has no successful sync.'};
-  const age=Math.max(0,Math.floor((now-Math.min(...dates))/60000)),hours=Math.floor(age/60),days=Math.floor(hours/24);
+  const valid=dates.filter(Number.isFinite);if(!valid.length)return {text:'Some accounts not yet synced',title:'At least one institution has no successful sync.'};
+  const age=Math.max(0,Math.floor((now-Math.max(...valid))/60000)),hours=Math.floor(age/60),days=Math.floor(hours/24);
   const elapsed=days?`${days} day${days===1?'':'s'}`:hours?`${hours} hour${hours===1?'':'s'}`:age?`${age} min`:'just now';
-  return {text:`Last sync ${elapsed}${age?' ago':''}${items.some(i=>i.error_code)?' · some failed':''}`,title:'Oldest successful institution sync: '+new Date(Math.min(...dates)).toLocaleString()};
+  return {text:`Last sync ${elapsed}${age?' ago':''}${items.some(i=>i.error_code)?' · some failed':valid.length<items.length?' · some pending':''}`,title:'Latest successful institution sync: '+new Date(Math.max(...valid)).toLocaleString()};
  }
  let syncTimer,syncSerial=0;
  function syncAge(el,page,plaid,getStatus){clearInterval(syncTimer);const serial=++syncSerial;el.hidden=page!=='Overview';if(el.hidden)return;let busy=false;const update=()=>{const r=syncText(plaid?.items);el.textContent=r.text;el.title=r.title;};update();syncTimer=setInterval(async()=>{if(busy||serial!==syncSerial)return;busy=true;try{if(getStatus){const next=await getStatus();if(serial!==syncSerial)return;plaid=next;}update();}catch{if(serial===syncSerial){update();el.title+=' (Unable to refresh local status)';}}finally{busy=false;}},60000);}

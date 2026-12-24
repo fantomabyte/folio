@@ -11,6 +11,8 @@ import splits
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS pp_period(start TEXT PRIMARY KEY, paycheck INTEGER NOT NULL, source INTEGER NOT NULL REFERENCES accounts(id), clearing INTEGER NOT NULL REFERENCES accounts(id), lookback INTEGER NOT NULL DEFAULT 28, closed TEXT, snapshot TEXT);
+CREATE TABLE IF NOT EXISTS pp_deposit(period TEXT PRIMARY KEY REFERENCES pp_period(start), tx_id INTEGER UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS pp_done(period TEXT REFERENCES pp_period(start), task TEXT NOT NULL, signature TEXT NOT NULL, PRIMARY KEY(period,task));
 CREATE TABLE IF NOT EXISTS pp_route(period TEXT REFERENCES pp_period(start), card INTEGER REFERENCES accounts(id), payer INTEGER REFERENCES accounts(id), PRIMARY KEY(period,card));
 CREATE TABLE IF NOT EXISTS pp_item(id INTEGER PRIMARY KEY, period TEXT NOT NULL REFERENCES pp_period(start), name TEXT NOT NULL, kind TEXT NOT NULL, category TEXT NOT NULL, account INTEGER NOT NULL REFERENCES accounts(id), amount INTEGER NOT NULL, confirmed INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS pp_budget(period TEXT REFERENCES pp_period(start), category TEXT NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY(period,category));
@@ -76,6 +78,36 @@ def payoff(balance,apr_bps,payment):
         if remaining<=0:return {'months':m,'interest':interest}
     return {'months':None,'interest':None}
 
+
+def deposits(c,start,p):
+    return rows(c,"SELECT id,posted,merchant,amount FROM transactions t WHERE account_id=? AND amount>0 AND posted BETWEEN ? AND ? AND lower(category) NOT IN ('internal transfer','internal transfers','savings transfer','savings transfers') AND NOT EXISTS(SELECT 1 FROM plaid_removed WHERE tx_id=t.id) AND NOT EXISTS(SELECT 1 FROM pp_deposit WHERE tx_id=t.id AND period<>?) ORDER BY posted,t.id",(p['source'],(day(start)-timedelta(days=3)).isoformat(),end(start).isoformat(),start))
+
+def checklist(c,start,moves,items,names):
+    done=dict(c.execute('SELECT task,signature FROM pp_done WHERE period=?',(start,)))
+    tasks=[]
+    def add(key,kind,src,dst,parts):
+        signature=hashlib.sha256(json.dumps(sorted(parts)).encode()).hexdigest()
+        tasks.append(dict(key=key,kind=kind,source=src,destination=dst,
+                          amount=sum(n for _,n in parts),signature=signature,
+                          complete=done.get(key)==signature,changed=key in done and done[key]!=signature))
+    groups=defaultdict(list)
+    for m in moves:
+        groups[m['from'],m['to']].append((m['reason'],m['amount']))
+    for (src,dst),parts in groups.items():
+        kind='Card payment' if names[dst]['kind']=='credit' else 'Transfer'
+        add(f'route-{src}-{dst}',kind,src,dst,parts)
+    for item in items:
+        if item['kind']=='bill' and item['amount']>0:
+            add(f"bill-{item['id']}-{item['account']}",'Bill',item['account'],item['name'],[(item['name'],item['amount'])])
+    return tasks
+
+class Completion(BaseModel):
+    signature:str
+    complete:bool
+
+class Deposit(BaseModel):
+    id:int
+    amount:int
 
 def dashboard(c,start,search='',offset=0):
     p=period(c,start)
@@ -166,8 +198,13 @@ def dashboard(c,start,search='',offset=0):
     for a in assignments:
         if a['transaction']:
             a['transaction']['fingerprint']=fingerprint(a['transaction']);a['transaction']['fund_parts']=tx_parts(a['transaction'])
-    payroll=rows(c,"SELECT id,posted,merchant,amount FROM transactions t WHERE account_id=? AND amount>0 AND posted BETWEEN ? AND ? AND lower(category) NOT IN ('internal transfer','internal transfers','savings transfer','savings transfers') AND NOT EXISTS(SELECT 1 FROM plaid_removed WHERE tx_id=t.id) ORDER BY posted",(p['source'],start,stop))
-    return {'period':p,'end':stop,'accounts':accounts,'routes':routes,'items':items,'reimbursements':reimbursements,'budgets':budgets,'assignments':assignments,'candidates':candidates,'candidate_total':total,'offset':offset,'payroll_candidates':payroll,'funds':dict(funds),'cards':dict(card_totals),'moves':moves,'issues':issues,'warnings':warnings,'buckets':{'to_bills':to_bills,'to_other':to_other,'already_spent':direct},'totals':{'paycheck':p['paycheck'],'planned':planned,'debit_allocated':debit_alloc,'direct_spending':direct,'remaining':p['paycheck']-used,'card_charges':sum(card_totals.values())},'archived_snapshot':False}
+    payroll=deposits(c,start,p)
+    linked=c.execute('SELECT tx_id FROM pp_deposit WHERE period=?',(start,)).fetchone()
+    selected=linked[0] if linked else None
+    if linked and not any(t['id']==selected and t['amount']==p['paycheck'] for t in payroll):
+        issues.append('Linked paycheck changed or is unavailable. Choose another deposit or unlink it.')
+    tasks=checklist(c,start,moves,items,names)
+    return {'period':p,'selected_deposit':selected,'tasks':tasks,'end':stop,'accounts':accounts,'routes':routes,'items':items,'reimbursements':reimbursements,'budgets':budgets,'assignments':assignments,'candidates':candidates,'candidate_total':total,'offset':offset,'payroll_candidates':payroll,'funds':dict(funds),'cards':dict(card_totals),'moves':moves,'issues':issues,'warnings':warnings,'buckets':{'to_bills':to_bills,'to_other':to_other,'already_spent':direct},'totals':{'paycheck':p['paycheck'],'planned':planned,'debit_allocated':debit_alloc,'direct_spending':direct,'remaining':p['paycheck']-used,'card_charges':sum(card_totals.values())},'archived_snapshot':False}
 
 
 class Config(BaseModel):
@@ -225,6 +262,8 @@ def install(app,db,init):
         if start!=v.start.isoformat():fail('Period start cannot be changed')
         with db() as c:
             c.execute('BEGIN IMMEDIATE');old=period(c,start,True);account(c,v.source,'cash');account(c,v.clearing,'cash')
+            if old['source']!=v.source or old['paycheck']!=v.paycheck:
+                c.execute('DELETE FROM pp_deposit WHERE period=?',(start,))
             c.execute('UPDATE pp_period SET paycheck=?,source=?,clearing=?,lookback=? WHERE start=?',(v.paycheck,v.source,v.clearing,v.lookback,start));audit(c,start,'Update period',{'before':old,'after':v.model_dump(mode='json')})
         return {'ok':True}
     @app.put('/api/planning/period/{start}/route')
@@ -252,6 +291,56 @@ def install(app,db,init):
         with db() as c:
             c.execute('BEGIN IMMEDIATE');period(c,start,True);c.execute('DELETE FROM pp_item WHERE period=? AND id=?',(start,id));audit(c,start,'Remove plan item',{'id':id})
         return {'ok':True}
+    @app.put('/api/planning/period/{start}/deposit')
+    def choose_deposit(start:str,v:Deposit):
+        init()
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            p=period(c,start,True)
+            if not any(t['id']==v.id and t['amount']==v.amount for t in deposits(c,start,p)):
+                fail('Deposit unavailable, changed or already used. Refresh and retry.',409)
+            c.execute('DELETE FROM pp_deposit WHERE period=?',(start,))
+            c.execute('INSERT INTO pp_deposit VALUES(?,?)',(start,v.id))
+            c.execute('UPDATE pp_period SET paycheck=? WHERE start=?',(v.amount,start))
+            audit(c,start,'Select paycheck',v.model_dump())
+        return {'ok':True}
+
+    @app.delete('/api/planning/period/{start}/deposit')
+    def unlink(start:str):
+        init()
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            period(c,start,True)
+            c.execute('DELETE FROM pp_deposit WHERE period=?',(start,))
+            audit(c,start,'Unlink paycheck',{})
+        return {'ok':True}
+
+    @app.put('/api/planning/period/{start}/task/{key}')
+    def mark(start:str,key:str,v:Completion):
+        init()
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            period(c,start,True)
+            d=dashboard(c,start)
+            if v.complete and d['issues']:fail('Resolve plan issues first',409)
+            if not any(t['key']==key and t['signature']==v.signature for t in d['tasks']):
+                fail('Plan changed. Refresh before marking this payment.',409)
+            c.execute('DELETE FROM pp_done WHERE period=? AND task=?',(start,key))
+            if v.complete:c.execute('INSERT INTO pp_done VALUES(?,?,?)',(start,key,v.signature))
+            audit(c,start,'Update checklist',dict(key=key,**v.model_dump()))
+        return {'ok':True}
+
+    @app.delete('/api/planning/period/{start}/budget')
+    def remove_budget(start:str,category:str):
+        init()
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            period(c,start,True)
+            if not c.execute('DELETE FROM pp_budget WHERE period=? AND category=?',(start,category)).rowcount:
+                fail('Budget not found',404)
+            audit(c,start,'Remove category budget',{'category':category})
+        return {'ok':True}
+
     @app.put('/api/planning/period/{start}/budget')
     def budget(start:str,v:Budget):
         init();cat=v.category.strip()
@@ -304,7 +393,7 @@ def install(app,db,init):
             c.execute('BEGIN IMMEDIATE');p=period(c,start,True)
             if c.execute("SELECT 1 FROM pp_audit WHERE period=? AND action='Close period'",(start,)).fetchone():fail('Previously closed periods cannot be discarded',409)
             record={}
-            for table in ('pp_route','pp_item','pp_budget','pp_funding','pp_reimbursement'):
+            for table in ('pp_done','pp_deposit','pp_route','pp_item','pp_budget','pp_funding','pp_reimbursement'):
                 record[table]=rows(c,'SELECT * FROM '+table+' WHERE period=?',(start,));c.execute('DELETE FROM '+table+' WHERE period=?',(start,))
             c.execute('DELETE FROM pp_period WHERE start=?',(start,));audit(c,start,'Discard draft',{'period':p,'entries':record})
         return {'ok':True}

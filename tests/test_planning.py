@@ -25,6 +25,41 @@ class PlanningTests(unittest.TestCase):
         with m.db() as c:f=p.fingerprint(p.tx(c,id))
         return self.client.put(self.url('/fund/'+str(id),start),json={'fingerprint':f,'parts':parts})
     def get(self,start=START):return self.client.get(self.url(start=start)).json()
+    def test_early_paycheck_exclusive(self):
+        early=(date.fromisoformat(NEXT)-timedelta(days=3)).isoformat()
+        tx=self.insert(12345,1,'Income',early)
+        self.insert(999,1,'Income',(date.fromisoformat(NEXT)-timedelta(days=4)).isoformat())
+        self.client.post('/api/planning/period',json=dict(self.config,start=NEXT)).raise_for_status()
+        d=self.get(NEXT)
+        self.assertEqual([r['id'] for r in d['payroll_candidates']],[tx])
+        body=dict(id=tx,amount=12345)
+        self.client.put(self.url('/deposit',NEXT),json=body).raise_for_status()
+        d=self.get(NEXT)
+        self.assertEqual(d['selected_deposit'],tx)
+        self.assertEqual(d['end'],(date.fromisoformat(NEXT)+timedelta(days=13)).isoformat())
+        self.assertEqual(self.client.put(self.url('/deposit'),json=body).status_code,409)
+        self.client.request('DELETE',self.url('/deposit',NEXT),json={}).raise_for_status()
+        self.client.put(self.url('/deposit'),json=body).raise_for_status()
+
+    def test_checklist_and_budget_removal(self):
+        self.client.put(self.url('/budget'),json=dict(category='A & B',amount=123)).raise_for_status()
+        self.client.request('DELETE',self.url('/budget'),params=dict(category='A & B'),json={}).raise_for_status()
+        self.assertEqual(self.get()['budgets'],[])
+        def add(n):
+            self.client.post(self.url('/item'),json=dict(name='Bill',kind='bill',account=2,category='Utilities',amount=n,confirmed=True)).raise_for_status()
+        add(270000)
+        add(1907)
+        route,*bills=self.get()['tasks']
+        self.assertEqual((route['source'],route['destination'],route['amount'],len(bills)),(1,2,271907,2))
+        url=self.url('/task/'+route['key'])
+        body=dict(signature=route['signature'],complete=True)
+        self.client.put(url,json=body).raise_for_status()
+        self.assertTrue(self.get()['tasks'][0]['complete'])
+        add(100)
+        self.assertTrue(self.get()['tasks'][0]['changed'])
+        self.assertFalse(self.get()['tasks'][0]['complete'])
+        self.assertEqual(self.client.put(url,json=body).status_code,409)
+
     def test_cent_conservation_and_account_projection(self):
         tx=self.insert();self.insert(-2000,1);self.insert(-50000,1,'Savings Transfer')
         self.assertEqual(self.funding(tx,[{'part':0,'account':1,'amount':6000},{'part':0,'account':4,'amount':4000}]).status_code,200)

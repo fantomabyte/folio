@@ -1,6 +1,6 @@
 'use strict';
 const WorkspaceUI = (() => {
-  const stages = ['Paycheck','Obligations','Card funding','Review','Close','Goals & debt','History'];
+  const stages = ['Paycheck','Obligations','Card funding','Review','Payments & Transfers','Close','Goals & debt','History'];
   const paymentViews = ['Review inbox','Payments','Connections','History'];
   let stage = 0, paymentView = 0, period = '';
 
@@ -70,19 +70,19 @@ const WorkspaceUI = (() => {
     sectionPicker(root, stages, stage, {
       'Paycheck candidates':[0], 'To Bills / To Other':[1], 'Debit budget':[1],
       'Credit card reconciliation':[2], 'Reimbursements':[2],
-      'Funding totals':[2,3,4], 'Recommended transfers and card payments':[3,4],
-      'Account snapshot & projections':[3,4], 'Savings goals':[5], 'Debt payoff estimates':[5],
-      'ODS workbook history':[6], 'Historical allocation averages':[6], 'Planning audit':[6]
+      'Funding totals':[2,3,5], 'Payments & Transfers':[4], 'Recommended transfers and card payments':[3,5],
+      'Account snapshot & projections':[3,5], 'Savings goals':[6], 'Debt payoff estimates':[6],
+      'ODS workbook history':[7], 'Historical allocation averages':[7], 'Planning audit':[7]
     }, value => {
       stage = value;
       const close = root.querySelector('[data-plan="close"]');
-      if (close) close.hidden = ![-1,4].includes(stage);
+      if (close) close.hidden = ![-1,5].includes(stage);
     });
     const picker = root.querySelector('.view-picker');
     const tools = root.querySelector('.panel');
     const steps = document.createElement('div');
     steps.className = 'paycheck-steps';
-    for (const [index,button] of [...picker.children].slice(0,5).entries()) {
+    for (const [index,button] of [...picker.children].slice(0,6).entries()) {
       button.textContent = (index+1)+'. '+button.textContent;
       steps.append(button);
     }
@@ -109,10 +109,10 @@ const WorkspaceUI = (() => {
     tools.append(details);
     const status = body.querySelector('.panel');
     const update = () => {
-      actions.hidden = stage < 0 || stage > 4;
+      actions.hidden = stage < 0 || stage > 5;
       back.hidden = stage === 0;
-      next.hidden = stage === 4;
-      status.hidden = stage !== -1 && stage !== 4 && !data.issues.length && !data.warnings.length && !data.period.closed;
+      next.hidden = stage === 5;
+      status.hidden = stage !== -1 && stage !== 5 && !data.issues.length && !data.warnings.length && !data.period.closed;
       if (stage === 0 && status.hidden) {
         status.hidden = false;
       }

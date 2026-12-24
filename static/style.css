@@ -211,3 +211,15 @@ html:not([data-scramble]) .tx-table tbody tr:is(:hover,:focus-within) td {backgr
   .tx-table td.money {grid-column:1/-1}
 }
 @media print {.plan-grid .paycheck-summary {position:static;max-height:none}}
+
+#fields label.plan-check, #planningBody label.plan-check {
+  display:flex; align-items:center; gap:.6rem; justify-content:flex-start;
+}
+.plan-check strong {margin-left:auto}
+#fields .plan-check input, #planningBody input[type=checkbox] {
+  width:1.1rem; height:1.1rem; min-height:0; margin:0; flex:none;
+}
+#planningBody .period-controls {align-items:flex-end}
+#planningBody .period-controls .toolbar {align-items:flex-end; margin:0}
+#planningBody .period-controls :is(button,select) {min-height:44px; margin-bottom:0}
+#planningBody .plan-warning {color:var(--focus)}
