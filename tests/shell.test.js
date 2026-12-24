@@ -71,9 +71,35 @@ test('balance groups use signed totals, subtype priority and session expansion',
   ];
   const html=vm.runInNewContext(ui.slice(ui.indexOf('const expandedBalances'),ui.indexOf('function dashboard()'))+
     "expandedBalances.add('checking');balanceGroups(accounts)",{accounts,FolioCalendar:{sortAccounts:x=>x},money:String,esc:String});
-  assert.equal((html.match(/<details/g)||[]).length,4);
+  assert.equal((html.match(/<details/g)||[]).length,3);
+  assert.doesNotMatch(html,/data-kind="cash"/);
   assert.match(html,/data-kind="checking" open/);
-  assert.match(html,/Checking <small>\(2\)[\s\S]*?>400<\/strong>/);
+  assert.match(html,/Checking <small>\(3\)[\s\S]*?>422<\/strong>/);
   assert.match(html,/class="negative">-900/);
   assert.equal((html.match(/ open>/g)||[]).length,1);
+});
+
+test('failed launch enables retry without repeating writes',async()=>{
+  const nodes={retryLaunch:{},launchStatus:{isConnected:true},primary:{}};
+  let attempts=0;
+  const env={$:id=>nodes[id],AbortController,setTimeout,clearTimeout,
+    refresh:async signal=>{assert.equal(signal.aborted,false);if(++attempts===1)throw Error('Unavailable')}};
+  const open=vm.runInNewContext(source.slice(source.indexOf('async function openWorkspace()'),source.indexOf("$('retryLaunch').onclick"))+'openWorkspace',env);
+  await open();
+  assert.equal(nodes.retryLaunch.hidden,false);
+  assert.equal(nodes.retryLaunch.disabled,false);
+  await open();
+  assert.equal(attempts,2);
+  assert.equal(nodes.retryLaunch.hidden,true);
+});
+
+test('standalone back only goes back within Folio history',()=>{
+  let back=0;
+  const button={},history={state:null,back:()=>back++};
+  vm.runInNewContext(source.slice(source.indexOf("$('appBack').onclick"),source.indexOf('async function refresh(')),{$:()=>button,history});
+  button.onclick();
+  assert.equal(back,0);
+  history.state={folioPage:true};
+  button.onclick();
+  assert.equal(back,1);
 });

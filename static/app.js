@@ -8,10 +8,19 @@ const routes={'Overview':'/Overview/','Transactions':'/Transactions/','Accounts'
 const dateDisplay=v=>/^\d{4}-\d{2}-\d{2}/.test(v||'')?`${v.slice(5,7)}-${v.slice(8,10)}-${v.slice(0,4)}${v.slice(10)}`:String(v||'');
 const pageFromPath=()=>Object.keys(routes).find(k=>routes[k].toLowerCase()===location.pathname.toLowerCase())||'Overview';
 const pages={'Overview':['◈','A clear picture of your money.'],'Transactions':['⇄','Review and organize your financial activity.'],'Accounts':['▤','Manage balances, accounts, assets and liabilities.'],'Bills':['▦','Track upcoming obligations and payments.'],'Budgets':['◉','Plan monthly category spending.'],'Planning':['▣','Reconcile paychecks, funding accounts and card payments.'],'Payments':['⇥','Confirm bills and track manual transfers and payments.'],'Recurring':['↻','Review subscriptions and recurring activity.'],'Reports':['▥','Understand spending, cash flow and net worth.'],'Rules':['≡','Automate future transaction organization.'],'Data & settings':['⚙','Import, export and review changes.']};
-async function api(path,method='GET',data){if(FolioPrivacy.active()&&method!=='GET')throw Error('Turn off Scramble before changing data.');const r=await fetch('/api/'+path,{method,headers:method==='GET'?{}:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(data??{})});if(!r.ok){let d=await r.json().catch(()=>({detail:r.statusText}));throw Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail));}return r.json()}
+async function api(path,method='GET',data,signal){if(FolioPrivacy.active()&&method!=='GET')throw Error('Turn off Scramble before changing data.');const r=await fetch('/api/'+path,{method,signal,headers:method==='GET'?{}:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(data??{})});if(!r.ok){let d=await r.json().catch(()=>({detail:r.statusText}));throw Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail));}return r.json()}
 function notice(s){$('notice').textContent=s}
-async function refresh(){const [workspace,plaid]=await Promise.all([api('workspace?period='+overviewPeriod),api('plaid/status')]);state={...workspace,plaid};render()}
-function navigate(p,push=true){if(!routes[p])return;overviewSerial++;page=p;if(push&&location.pathname!==routes[p])history.pushState({},'',routes[p]);notice('');render()}
+const standalone=window.navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+document.documentElement.classList.toggle('standalone',standalone);
+$('appBack').onclick=()=>{if(history.state?.folioPage)history.back()};
+async function refresh(signal){
+  const [workspace,plaid]=await Promise.all([
+    api('workspace?period='+overviewPeriod,'GET',undefined,signal),
+    api('plaid/status','GET',undefined,signal)
+  ]);
+  if(signal?.aborted)return;
+  state={...workspace,plaid};render()}
+function navigate(p,push=true){if(!routes[p])return;overviewSerial++;page=p;if(push&&location.pathname!==routes[p])history.pushState({folioPage:true},'',routes[p]);notice('');render();if(standalone&&push)window.scrollTo(0,0)}
 function readDrillFilters(search=location.search){const params=new URLSearchParams(search);if(!params.has('category')&&!params.has('start')&&!params.has('end')&&!params.has('spending'))return;txCategory=params.get('category')||'';txStart=params.get('start')||'';txEnd=params.get('end')||'';txSpending=params.get('spending')==='true';txExcluded=txSpending?'':'all';txAccount='';txQuery='';txTransfers=false;txPage=1;}
 window.addEventListener('popstate',()=>{if(pageFromPath()==='Transactions')readDrillFilters();navigate(pageFromPath(),false)});
 page=pageFromPath();if(page==='Transactions')readDrillFilters();if(location.pathname==='/')history.replaceState({},'',routes[page]);
@@ -174,7 +183,7 @@ $('railToggle').onclick = () => {
   try { localStorage.setItem('folio.compact',compact ? '1' : '0'); } catch {}
 };
 
-function render(){ $('mode').textContent=state.live?'Plaid Live':state.sandbox?'Plaid Sandbox':state.demo?'Demo Data':'Local Data';renderShell();$('heading').textContent=page;$('subtitle').textContent=pages[page][1];$('primary').disabled=page==='Overview'&&(!state.plaid.configured||!state.plaid.items?.length||syncBusy);$('primary').textContent=page==='Overview'?'Sync Accounts':page==='Accounts'?'+ Add account':page==='Bills'?'+ Add bill':'+ Add transaction';FolioPolish.syncAge($('lastSync'),page,state.plaid,()=>api('plaid/status'));$('primary').hidden=page==='Data & settings'||page==='Planning'||page==='Payments'||fmPages.includes(page);// Preserve the existing action, click binding and live sync timer across renders.
+function render(){ $('appBack').hidden=!standalone||!history.state?.folioPage; $('mode').textContent=state.live?'Plaid Live':state.sandbox?'Plaid Sandbox':state.demo?'Demo Data':'Local Data';renderShell();$('heading').textContent=page;$('subtitle').textContent=pages[page][1];$('primary').disabled=page==='Overview'&&(!state.plaid.configured||!state.plaid.items?.length||syncBusy);$('primary').textContent=page==='Overview'?'Sync Accounts':page==='Accounts'?'+ Add account':page==='Bills'?'+ Add bill':'+ Add transaction';FolioPolish.syncAge($('lastSync'),page,state.plaid,()=>api('plaid/status'));$('primary').hidden=page==='Data & settings'||page==='Planning'||page==='Payments'||fmPages.includes(page);// Preserve the existing action, click binding and live sync timer across renders.
 const actions=document.querySelector('.header-actions');
 $('content').innerHTML=({'Overview':overview,'Transactions':transactions,'Accounts':accounts,'Bills':bills,'Budgets':fmShell,'Planning':FolioPlanning.shell,'Payments':FolioBills.shell,'Recurring':()=>FolioCalendar.shell('Recurring transactions')+fmShell(),'Reports':fmShell,'Rules':fmShell,'Data & settings':settings}[page])();
 const destination=$('balanceSync')||document.querySelector('main > header');
@@ -207,7 +216,7 @@ function quickLabel(t,field){
     modal(title,heading+`<label>Tags</label><details class="tag-dropdown" open><summary>${current.length?current.map(v=>labelChip('tag',v)).join(' '):'Select tags'}</summary><div class="tag-options">${choices.map(v=>`<label><input type="checkbox" name="tag_choice" value="${esc(v)}" ${current.includes(v)?'checked':''}>${labelChip('tag',v)}</label>`).join('')||'<p>No tags yet. Add them in Settings.</p>'}</div></details><input type="hidden" name="tags" value="${esc(t.tags||'')}">`,v=>api('transactions/'+t.id+'/quick-label','PATCH',{field,expected:t.tags||'',value:v.tags}));
   }
 }
-document.body.addEventListener('click',e=>{const a=e.target.closest('a[data-drill]');if(!a||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();const href=a.getAttribute('href');history.pushState({},'',href);readDrillFilters(href.split('?')[1]||'');navigate('Transactions',false);});
+document.body.addEventListener('click',e=>{const a=e.target.closest('a[data-drill]');if(!a||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();const href=a.getAttribute('href');history.pushState({folioPage:true},'',href);readDrillFilters(href.split('?')[1]||'');navigate('Transactions',false);});
 function txEditor(t){
   if(t){
     const isSplit=!!t.splits?.length;
@@ -362,4 +371,48 @@ FolioPrivacy.attach(()=>{
   if(pie&&state.summary){const {categories,start,end}=state.summary;pie.outerHTML=spendingPie(categories,start,end);FolioPie.attach($('content'));}
   const finance=$('fmBody');if(finance&&fmData&&finance.querySelector('.panel,.cards'))finance.innerHTML=({Budgets:fmBudgets,Recurring:fmRecurring,Reports:fmReports,Rules:fmRules,Bills:fmBills}[page])();
 });
-MerchantLogos.load().then(refresh).catch(e=>notice('Could not load workspace: '+e.message));
+async function openWorkspace(){
+  const retry=$('retryLaunch'), status=$('launchStatus');
+  if(!retry||retry.disabled)return;
+  retry.disabled=true;
+  retry.hidden=true;
+  $('primary').hidden=true;
+  status.textContent='Opening Folio…';
+  const controller=new AbortController();
+  const slow=setTimeout(()=>{status.textContent='Still connecting to Folio…'},3000);
+  const timeout=setTimeout(()=>controller.abort(),15000);
+  try{
+    await refresh(controller.signal);
+    if(controller.signal.aborted)throw Error('Timed out');
+  }catch(error){
+    if(!status.isConnected){notice(error.message);return}
+    status.textContent=controller.signal.aborted||error instanceof TypeError
+      ?'Can’t reach Folio. Check your network and Tailscale connection, then try again.'
+      :'Could not load Folio. '+error.message;
+    retry.disabled=false;
+    retry.hidden=false;
+  }finally{
+    clearTimeout(slow);
+    clearTimeout(timeout);
+  }
+}
+$('retryLaunch').onclick=openWorkspace;
+Promise.race([MerchantLogos.load().catch(()=>{}),new Promise(resolve=>setTimeout(resolve,600))])
+  .then(()=>openWorkspace());
+
+if(standalone){
+  const viewport=window.visualViewport;
+  function fitEditor(){
+    if(!viewport)return;
+    document.documentElement.classList.toggle("keyboard-open",viewport.scale===1&&window.innerHeight-viewport.height>120);
+    const modal=$('modal');
+    modal.style.setProperty('--visible-height',viewport.height+'px');
+    modal.style.setProperty('--keyboard-gap',Math.max(0,window.innerHeight-viewport.height-viewport.offsetTop)+'px');
+  }
+  viewport?.addEventListener('resize',fitEditor);
+  viewport?.addEventListener('scroll',fitEditor);
+  fitEditor();
+  window.addEventListener('offline',()=>{$('connectionBanner').hidden=false});
+  window.addEventListener('online',()=>{$('connectionBanner').hidden=true});
+  $('connectionBanner').hidden=navigator.onLine;
+}

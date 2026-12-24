@@ -169,16 +169,17 @@ const WorkspaceUI = (() => {
     return `<div class="line"><span>${label}</span><strong>${money(value)}</strong></div>`;
   }
   const expandedBalances=new Set();
+  const labels={checking:'Checking',savings:'Savings',credit:'Credit cards',
+    investment:'Investments',asset:'Assets',liability:'Liabilities'};
+  function accountGroup(a){
+    if(a.kind!=='cash')return a.kind;
+    const type=a.deposit_type||String(a.name).match(/\b(checking|savings)\b/i)?.[1].toLowerCase();
+    return type==='savings'?'savings':'checking';
+  }
   function balanceGroups(accounts){
-    const labels={checking:'Checking',savings:'Savings',cash:'Cash',credit:'Credit cards',
-      investment:'Investments',asset:'Assets',liability:'Liabilities'};
     const groups=new Map();
     for(const a of FolioCalendar.sortAccounts(accounts)){
-      let key=a.kind;
-      if(key==='cash'){
-        const named=String(a.name).match(/\b(checking|savings)\b/i);
-        key=a.deposit_type||named?.[1].toLowerCase()||'cash';
-      }
+      const key=accountGroup(a);
       if(!groups.has(key))groups.set(key,[]);
       groups.get(key).push(a);
     }
@@ -255,11 +256,12 @@ const WorkspaceUI = (() => {
   function accounts() {
     const groups = new Map();
     for (const a of state.accounts) {
-      if (!groups.has(a.kind)) groups.set(a.kind,[]);
-      groups.get(a.kind).push(a);
+      const key=accountGroup(a);
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(a);
     }
     return [...groups].map(([kind,items])=>{
-      const title = ({cash:'Cash',credit:'Credit cards',loan:'Loans',asset:'Assets',liability:'Liabilities'})[kind] || kind;
+      const title = labels[kind] || kind;
       return `<details class="account-group" open><summary>${esc(title)} · ${items.length}</summary>
         <div class="accountgrid">${items.map(a=>panel(esc(a.name),
           `<small>${esc(a.institution||'Manual')}</small><span class="big ${a.balance<0?'negative':''}">${money(a.balance)}</span>

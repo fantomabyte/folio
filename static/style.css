@@ -45,7 +45,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent)}input[type=fil
 .privacy-control{margin:18px 0 8px}.privacy-control button{width:100%;text-align:left}.privacy-control button[aria-pressed=true]{background:var(--selected);color:var(--accent);border:2px solid var(--accent)}
 #privacyBanner{border:1px solid var(--border);background:var(--selected);color:var(--text);padding:10px 14px;border-radius:8px;margin-bottom:14px;font-weight:600}#privacyBanner[hidden]{display:none}
 /* A privacy session is read-only. Keep navigation, date controls, calendar and drilldown. */
-[data-scramble] main button:not([data-go],[data-period],[data-tx-page],#sortDirection,#clearDates,[data-cal-day],[data-cal-action],[data-fm="reload"]),[data-scramble] main a:not([data-drill]),[data-scramble] input[type=file],[data-scramble] input[type=search],[data-scramble] dialog{visibility:hidden!important;pointer-events:none!important}
+[data-scramble] main button:not(#appBack,#retryLaunch,[data-go],[data-period],[data-tx-page],#sortDirection,#clearDates,[data-cal-day],[data-cal-action],[data-fm="reload"]),[data-scramble] main a:not([data-drill]),[data-scramble] input[type=file],[data-scramble] input[type=search],[data-scramble] dialog{visibility:hidden!important;pointer-events:none!important}
 @media(max-width:700px){.privacy-control{margin:8px 0 0}.privacy-control button{width:auto;min-height:44px}}
 @media print{aside,.header-actions,button,input,select,textarea,dialog{display:none!important}body{display:block}main{padding:0;max-width:none}#privacyBanner{display:block!important}/* Fail closed if the browser does not dispatch beforeprint. */html:not([data-scramble]) #content,html:not([data-scramble]) #notice{display:none!important}html:not([data-scramble]) #privacyBanner:after{content:' Turn on Scramble before printing.'}}
 .tx-table .bulk-col{width:34px}.tx-table input[type=checkbox]{width:auto;min-width:16px;height:16px}.review-order{border:1px solid var(--line);border-radius:8px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.review-order p{margin:6px 0}
@@ -427,4 +427,42 @@ html:not([data-scramble]) .tx-table tbody tr:is(:hover,:focus-within) td {backgr
 .balance-group .line {padding:10px 4px 10px 12px;font-size:13px}
 @media screen and (max-width:700px) {
   .balance-widget .account-scroll {max-height:none;overflow:visible;padding-right:0}
+}
+
+#appBack[hidden],#retryLaunch[hidden],#connectionBanner[hidden] {display:none}
+#launchPanel {text-align:center;padding:24px}
+#launchStatus {color:var(--muted);margin:0}
+#launchPanel:has(#retryLaunch[hidden])::before {
+  content:"";display:block;margin:0 auto 12px;width:24px;height:24px;
+  border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%
+}
+@media (prefers-reduced-motion:no-preference) {
+  #launchPanel::before {animation:launch-spin .85s linear infinite}
+  @keyframes launch-spin {to {transform:rotate(360deg)}}
+}
+#retryLaunch {margin-top:14px}
+#connectionBanner {padding:10px 12px;background:var(--selected);color:var(--text);margin-bottom:12px;border-radius:10px}
+.standalone #appBack {color:var(--accent);min-height:44px;padding:0 10px;margin-bottom:6px}
+.standalone body {min-height:100dvh}
+.standalone button {touch-action:manipulation}
+.standalone #modal,.standalone #modal.tx-drawer {
+  max-height:calc(var(--visible-height,100dvh) - env(safe-area-inset-top) - 8px);
+  margin-bottom:var(--keyboard-gap,0px)
+}
+.standalone #modal .modalactions {padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+@media screen and (max-width:700px) {
+  aside {padding-top:calc(12px + env(safe-area-inset-top))}
+  main,aside {padding-left:calc(12px + env(safe-area-inset-left));padding-right:calc(12px + env(safe-area-inset-right))}
+  .standalone #nav button.active {box-shadow:inset 0 2px var(--accent)}
+  .standalone #nav button:active {background:var(--selected)}
+  .standalone.keyboard-open #nav {visibility:hidden}
+  .standalone #modal :is(input,textarea,select) {scroll-margin-block:14px}
+}
+@media screen and (min-width:701px) {
+  body {padding-inline:env(safe-area-inset-left) env(safe-area-inset-right)}
+  .standalone aside,.standalone main {
+    padding-top:max(24px,env(safe-area-inset-top));
+    padding-bottom:calc(18px + env(safe-area-inset-bottom))
+  }
+  .standalone #modal.tx-drawer {margin-right:env(safe-area-inset-right)}
 }
