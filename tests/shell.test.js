@@ -59,3 +59,21 @@ test('mobile records retain controls and map headings to the correct cells',()=>
   assert.deepEqual(cells.map(c=>c.dataset.column),['Select','Merchant / card','Amount',undefined]);
   assert.equal(cells[0].onclick,handler);
 });
+
+test('balance groups use signed totals, subtype priority and session expansion',()=>{
+  const ui=fs.readFileSync(require.resolve('../static/workspace-ui.js'),'utf8');
+  const accounts=[
+    {name:'Debit',kind:'cash',deposit_type:'checking',balance:150},
+    {name:'Second checking',kind:'cash',balance:250},
+    {name:'Reserve',kind:'cash',deposit_type:'savings',balance:70},
+    {name:'Wallet',kind:'cash',balance:22},
+    {name:'Card',kind:'credit',balance:-900}
+  ];
+  const html=vm.runInNewContext(ui.slice(ui.indexOf('const expandedBalances'),ui.indexOf('function dashboard()'))+
+    "expandedBalances.add('checking');balanceGroups(accounts)",{accounts,FolioCalendar:{sortAccounts:x=>x},money:String,esc:String});
+  assert.equal((html.match(/<details/g)||[]).length,4);
+  assert.match(html,/data-kind="checking" open/);
+  assert.match(html,/Checking <small>\(2\)[\s\S]*?>400<\/strong>/);
+  assert.match(html,/class="negative">-900/);
+  assert.equal((html.match(/ open>/g)||[]).length,1);
+});

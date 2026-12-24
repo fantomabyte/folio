@@ -168,6 +168,31 @@ const WorkspaceUI = (() => {
   function line(label,value) {
     return `<div class="line"><span>${label}</span><strong>${money(value)}</strong></div>`;
   }
+  const expandedBalances=new Set();
+  function balanceGroups(accounts){
+    const labels={checking:'Checking',savings:'Savings',cash:'Cash',credit:'Credit cards',
+      investment:'Investments',asset:'Assets',liability:'Liabilities'};
+    const groups=new Map();
+    for(const a of FolioCalendar.sortAccounts(accounts)){
+      let key=a.kind;
+      if(key==='cash'){
+        const named=String(a.name).match(/\b(checking|savings)\b/i);
+        key=a.deposit_type||named?.[1].toLowerCase()||'cash';
+      }
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(a);
+    }
+    return Object.entries(labels).filter(([key])=>groups.has(key)).map(([key,label])=>{
+      const items=groups.get(key);
+      const total=items.reduce((n,a)=>n+a.balance,0);
+      return `<details class="balance-group" data-kind="${key}" ${expandedBalances.has(key)?'open':''}>
+        <summary><span>${label} <small>(${items.length})</small></span>
+          <strong class="${total<0?'negative':''}">${money(total)}</strong></summary>
+        ${items.map(a=>`<div class="line"><div>${esc(a.name)}<small>${esc(a.institution||'Manual')}</small></div>
+          <strong class="${a.balance<0?'negative':''}">${money(a.balance)}</strong></div>`).join('')}
+      </details>`;
+    }).join('')||'<p>No accounts yet.</p>';
+  }
   function dashboard() {
     const {start,end,uncategorized} = state.summary;
     const due = state.bills.filter(b=>!b.paid && b.due <= today());
@@ -175,7 +200,7 @@ const WorkspaceUI = (() => {
     return `<div class="overview-layout beta-overview">
       <div class="panel balance-widget">
         <div class="balance-heading"><h2>Account balances</h2><div id="balanceSync"></div></div>
-        <p class="tiny">Current balances, not historical estimates.</p><div class="account-scroll" tabindex="0" role="region" aria-label="All account balances">${lines(FolioCalendar.sortAccounts(state.accounts),a=>`<div class="line"><div>${esc(a.name)}<small>${esc(a.institution)}</small></div><strong class="${a.balance<0?'negative':''}">${money(a.balance)}</strong></div>`,'Add or import accounts to get started.')}</div>
+        <div class="account-scroll" role="region" aria-label="All account balances">${balanceGroups(state.accounts)}</div>
       </div>
       ${panel('Paycheck plan','<div id="currentPlan" role="status">Loading plan…</div><button data-go="Planning">Open planning</button>')}
       </div><div class="review-strip"><strong>Needs review</strong>
@@ -206,6 +231,12 @@ const WorkspaceUI = (() => {
     } catch {root.textContent = 'Plan unavailable. Open Planning for details.';}
   }
   function attach() {
+    document.querySelectorAll('.balance-group').forEach(group=>{
+      group.ontoggle=()=>{if(group.isConnected){
+        if(group.open)expandedBalances.add(group.dataset.kind);
+        else expandedBalances.delete(group.dataset.kind);
+      }};
+    });
     const history = $('worthHistory');
     const inbox = document.querySelector('.review-strip [data-go="Payments"]');
     if (inbox) inbox.onclick = () => { paymentView = 0; };

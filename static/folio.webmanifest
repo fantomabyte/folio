@@ -1,0 +1,13 @@
+{
+  "name": "Folio",
+  "short_name": "Folio",
+  "id": "/",
+  "start_url": "/Overview/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101722",
+  "icons": [
+    {"src": "/static/folio.svg", "sizes": "any", "type": "image/svg+xml"},
+    {"src": "/static/folio-touch.png", "sizes": "180x180", "type": "image/png"}
+  ]
+}

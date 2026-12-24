@@ -47,6 +47,9 @@ def cipher(dbpath):
 
 def ensure_schema(c):
     c.execute('CREATE TABLE IF NOT EXISTS plaid_items(item_id TEXT PRIMARY KEY, institution TEXT NOT NULL, token BLOB NOT NULL, cursor TEXT, synced_at TEXT)')
+    c.execute('''CREATE TABLE IF NOT EXISTS folio_deposit_types(
+        account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+        subtype TEXT NOT NULL CHECK(subtype IN ('checking','savings')))''')
     c.execute('CREATE TABLE IF NOT EXISTS plaid_accounts(item_id TEXT NOT NULL REFERENCES plaid_items(item_id), provider_id TEXT NOT NULL, local_id INTEGER UNIQUE NOT NULL REFERENCES accounts(id), PRIMARY KEY(item_id,provider_id))')
     c.execute("CREATE TABLE IF NOT EXISTS plaid_card_suffix(external_key TEXT PRIMARY KEY, suffix TEXT NOT NULL CHECK(length(suffix)=4 AND suffix NOT GLOB '*[^0-9]*'))")
     c.execute('CREATE TABLE IF NOT EXISTS plaid_removed(tx_id INTEGER PRIMARY KEY REFERENCES transactions(id))')
@@ -209,6 +212,11 @@ def sync(db, dbpath, item_id):
                 name=a['name']+(' •'+a['mask'] if a.get('mask') else '')
                 c.execute('INSERT INTO accounts(name,institution,kind,balance,external_key) VALUES(?,?,?,?,?) ON CONFLICT(external_key) DO UPDATE SET name=excluded.name,kind=excluded.kind,balance=excluded.balance',(name,item['institution'],kind,balance,key))
                 local=c.execute('SELECT id FROM accounts WHERE external_key=?',(key,)).fetchone()[0]
+                subtype=a.get('subtype')
+                if kind=='cash' and subtype in ('checking','savings'):
+                    c.execute('INSERT OR REPLACE INTO folio_deposit_types VALUES(?,?)',(local,subtype))
+                elif kind!='cash' or subtype:
+                    c.execute('DELETE FROM folio_deposit_types WHERE account_id=?',(local,))
                 c.execute('INSERT OR IGNORE INTO plaid_accounts VALUES(?,?,?)',(item_id,provider,local)); count['accounts']+=1
             mappings=dict(c.execute('SELECT provider_id,local_id FROM plaid_accounts WHERE item_id=?',(item_id,)).fetchall())
             credit_ids={r[0] for r in c.execute("SELECT id FROM accounts WHERE kind='credit'")}

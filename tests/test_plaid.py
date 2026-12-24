@@ -23,6 +23,13 @@ class PlaidTests(unittest.TestCase):
         with patch.object(p,'call',side_effect=[{'accounts':[ACCOUNT]},*pages]) as call:
             r=self.post('sync/i1'); return r,call
     def txs(self): return self.c.get('/api/state').json()['transactions']
+    def test_dashboard_subtypes(self):
+        accounts=[dict(ACCOUNT,subtype='checking'),dict(ACCOUNT,account_id='a2',name='Reserve',subtype='savings')]
+        with patch.object(p,'call',side_effect=[{'accounts':accounts},page()]):
+            self.post('sync/i1').raise_for_status()
+        rows=self.c.get('/api/workspace').json()['accounts']
+        self.assertEqual([(a['kind'],a['deposit_type']) for a in rows],[('cash','checking'),('cash','savings')])
+
     def test_sandbox_only(self):
         m.SANDBOX=False
         self.assertEqual(self.post('link').status_code,403)

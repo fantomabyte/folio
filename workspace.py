@@ -117,7 +117,7 @@ def install(app,db,init,rows,modes):
         init()
         with db() as c:
             amazon_orders.ensure_schema(c)
-            accounts=rows(c,'SELECT * FROM accounts ORDER BY id')
+            accounts=rows(c,'SELECT a.*,d.subtype AS deposit_type FROM accounts a LEFT JOIN folio_deposit_types d ON d.account_id=a.id ORDER BY a.id')
             prop,net=property_summary(c,accounts)
             start,end=overview_bounds(period)
             bounds=(start.isoformat(),end.isoformat())
