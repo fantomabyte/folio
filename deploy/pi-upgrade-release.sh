@@ -19,15 +19,29 @@ git merge-base --is-ancestor "$next" "refs/remotes/origin/$branch"
 [[ $old != "$next" ]] || { echo 'Already on requested release.'; exit 0; }
 # The original cutover may have an equivalent but differently hashed commit.
 git diff --quiet "$old" "$base" || { echo 'Production tree differs from old release; no upgrade performed.'; git diff --stat "$old" "$base"; exit 1; }
-git diff --quiet "$old" "$next" -- requirements.txt || { echo 'Dependencies changed; manual review required.'; exit 1; }
+stage_deps=0
+if ! git diff --quiet "$old" "$next" -- requirements.txt; then
+    # Only authorize the reviewed beta 12 addition. Keep all other upgrades gated.
+    [[ "$2" == v0.7.0-beta.12 ]] &&
+    cmp -s <(git show "$old:requirements.txt"; printf '%s\n' 'webauthn==3.1.0') <(git show "$next:requirements.txt") ||
+      { echo 'Unexpected dependencies; manual review required.'; exit 1; }
+    stage_deps=1
+fi
 if git ls-tree -r --name-only "$next" | grep -Ei '(^|/)(data|backups|secrets|\.venv)/|(^|/)\.env($|\.)|\.(key|pem|sqlite3?|db|ods|xlsx|csv|folio-backup)$'; then echo 'Target tracks possible private files; refusing upgrade.'; exit 1; fi
 root=$PWD; scratch=$(mktemp -d); paused=0; switched=0
+env_moved=0
+new_env=''
+test_python="$root/.venv/bin/python"
 cleanup(){
     rc=$?; trap - EXIT; set +e
     if (( paused )); then
         echo 'Upgrade interrupted; restoring previous application code and services. No database rollback attempted.' >&2
         sudo systemctl stop folio.service
         if (( switched )); then git switch --detach "$old" || { echo "Manual recovery required: git switch --detach $old" >&2; exit 1; }; fi
+        if (( env_moved )); then
+            if [[ -L .venv && $(readlink .venv) == "$new_env" ]]; then unlink .venv; fi
+            mv -T "$previous_env" .venv || { echo "Restore $previous_env as .venv before restart" >&2; exit 1; }
+        fi
         sudo systemctl start folio.service folio-backup.timer
     fi
     rm -rf -- "$scratch"
@@ -35,7 +49,18 @@ cleanup(){
 }
 trap cleanup EXIT
 git archive "$next" | tar -xf - -C "$scratch"
-(cd "$scratch" && env -u FOLIO_LIVE -u FOLIO_SANDBOX -u FOLIO_DEMO -u FOLIO_DB -u FOLIO_AUTO_SYNC_MINUTES -u FOLIO_HTTPS_ORIGIN -u FOLIO_CONFIRM_FREE_TRIAL -u PLAID_CLIENT_ID -u PLAID_SECRET -u PLAID_PRODUCTION_SECRET -u FOLIO_LOCAL_PASSWORD "$root/.venv/bin/python" -m unittest discover -s tests -q)
+if (( stage_deps )); then
+    env_root="$HOME/.local/share/folio/environments"
+    mkdir -p "$env_root"
+    stage=$(mktemp -d "$env_root/beta12.XXXXXXXX")
+    new_env="$stage/runtime"
+    previous_env="$stage/previous"
+    .venv/bin/python -m venv "$new_env"
+    test_python="$new_env/bin/python"
+    "$test_python" -m pip install -r "$scratch/requirements.txt" httpx
+    "$test_python" -m pip check
+fi
+(cd "$scratch" && env -u FOLIO_LIVE -u FOLIO_SANDBOX -u FOLIO_DEMO -u FOLIO_DB -u FOLIO_AUTO_SYNC_MINUTES -u FOLIO_HTTPS_ORIGIN -u FOLIO_CONFIRM_FREE_TRIAL -u PLAID_CLIENT_ID -u PLAID_SECRET -u PLAID_PRODUCTION_SECRET -u FOLIO_LOCAL_PASSWORD "$test_python" -m unittest discover -s tests -q)
 read -rp "Install $2 after a fresh verified and replicated backup? Type UPGRADE: " answer
 [[ $answer == UPGRADE ]] || exit 1
 sudo -v
@@ -49,6 +74,11 @@ sudo systemctl start folio-backup.service
 # Preserve both the old commit and all ignored data. No resets, merges or reinstalls.
 git switch --detach "$next"
 switched=1
+if (( stage_deps )); then
+    mv -T .venv "$previous_env"
+    env_moved=1
+    ln -s "$new_env" .venv
+fi
 sudo systemctl start folio.service
 set -a; source ./.env.live; set +a
 for i in {1..20}; do

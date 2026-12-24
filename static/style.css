@@ -466,3 +466,21 @@ html:not([data-scramble]) .tx-table tbody tr:is(:hover,:focus-within) td {backgr
   }
   .standalone #modal.tx-drawer {margin-right:env(safe-area-inset-right)}
 }
+
+/* Cover dialogs and top-layer popovers as well as the dashboard. */
+html.shielded {background:var(--bg)}
+html.shielded body > :not(#privacyShield),html.shielded body > :not(#privacyShield) *,
+html.shielded dialog::backdrop,html.shielded [popover]::backdrop {
+  visibility:hidden!important;pointer-events:none!important
+}
+html.shielded #privacyShield {
+  position:fixed;inset:0;display:grid!important;place-items:center;
+  background:var(--bg);color:var(--accent);font-size:24px;font-weight:700
+}
+#lockNow[hidden] {display:none}
+#lockNow {margin-bottom:8px;min-height:44px}
+@media screen and (max-width:700px) {
+  .privacy-control {display:flex;align-items:center;gap:6px}
+  #lockNow {margin:0}
+  #lockNow,#privacyToggle {font-size:13px;padding-inline:9px}
+}

@@ -61,6 +61,11 @@ class DeploymentTests(unittest.TestCase):
             client=TestClient(app.app,client=('127.0.0.1',50000),headers=self.headers)
             self.assertEqual(client.get('/api/state').status_code,401)
             client.auth=('folio','synthetic-long-password')
+            # A cached Basic credential must never override a locked HTTPS session.
+            self.assertEqual(client.get('/api/state').status_code,401)
+            login=client.post('/auth/password',json={'password':'synthetic-long-password'},headers={'Origin':ORIGIN})
+            self.assertEqual(login.status_code,200)
+            client.headers['cookie']='__Host-folio='+login.cookies['__Host-folio']
             response=client.get('/api/state')
             self.assertEqual(response.status_code,200)
             self.assertEqual(response.headers['Strict-Transport-Security'],'max-age=31536000')

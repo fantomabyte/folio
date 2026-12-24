@@ -8,7 +8,7 @@ const routes={'Overview':'/Overview/','Transactions':'/Transactions/','Accounts'
 const dateDisplay=v=>/^\d{4}-\d{2}-\d{2}/.test(v||'')?`${v.slice(5,7)}-${v.slice(8,10)}-${v.slice(0,4)}${v.slice(10)}`:String(v||'');
 const pageFromPath=()=>Object.keys(routes).find(k=>routes[k].toLowerCase()===location.pathname.toLowerCase())||'Overview';
 const pages={'Overview':['◈','A clear picture of your money.'],'Transactions':['⇄','Review and organize your financial activity.'],'Accounts':['▤','Manage balances, accounts, assets and liabilities.'],'Bills':['▦','Track upcoming obligations and payments.'],'Budgets':['◉','Plan monthly category spending.'],'Planning':['▣','Reconcile paychecks, funding accounts and card payments.'],'Payments':['⇥','Confirm bills and track manual transfers and payments.'],'Recurring':['↻','Review subscriptions and recurring activity.'],'Reports':['▥','Understand spending, cash flow and net worth.'],'Rules':['≡','Automate future transaction organization.'],'Data & settings':['⚙','Import, export and review changes.']};
-async function api(path,method='GET',data,signal){if(FolioPrivacy.active()&&method!=='GET')throw Error('Turn off Scramble before changing data.');const r=await fetch('/api/'+path,{method,signal,headers:method==='GET'?{}:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(data??{})});if(!r.ok){let d=await r.json().catch(()=>({detail:r.statusText}));throw Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail));}return r.json()}
+async function api(path,method='GET',data,signal){if(FolioPrivacy.active()&&method!=='GET')throw Error('Turn off Scramble before changing data.');const r=await fetch('/api/'+path,{method,signal,headers:method==='GET'?{}:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(data??{})});if(r.status===401&&window.FolioSession)window.FolioSession.expire();if(!r.ok){let d=await r.json().catch(()=>({detail:r.statusText}));throw Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail));}return r.json()}
 function notice(s){$('notice').textContent=s}
 const standalone=window.navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 document.documentElement.classList.toggle('standalone',standalone);
@@ -397,8 +397,8 @@ async function openWorkspace(){
   }
 }
 $('retryLaunch').onclick=openWorkspace;
-Promise.race([MerchantLogos.load().catch(()=>{}),new Promise(resolve=>setTimeout(resolve,600))])
-  .then(()=>openWorkspace());
+MerchantLogos.load().catch(()=>{});
+openWorkspace();
 
 if(standalone){
   const viewport=window.visualViewport;

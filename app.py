@@ -7,9 +7,11 @@ from typing import Literal
 from contextlib import contextmanager
 from deployment_security import request_origin, configured_origin
 import splits
+import folio_auth
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parent
@@ -30,7 +32,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.7.0-beta.11', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.7.0-beta.12', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -83,7 +85,8 @@ async def local_only(request: Request, call_next):
     expected_origin = request_origin(request, LIVE, os.getenv('FOLIO_HTTPS_ORIGIN', ''))
     if expected_origin is None:
         return JSONResponse({'detail':'Private access only'},403)
-    if LIVE:
+    secure_site=LIVE and expected_origin.startswith('https://')
+    if LIVE and not secure_site:
         try:
             auth=request.headers.get('authorization','')
             scheme,encoded=auth.split(' ',1)
@@ -96,8 +99,14 @@ async def local_only(request: Request, call_next):
         return JSONResponse({'detail':'Cross-origin access rejected'},403)
     if request.method in ('POST','PATCH','DELETE') and not request.headers.get('content-type','').startswith('application/json'):
         return JSONResponse({'detail':'JSON required'},415)
-    response=await call_next(request)
-    response.headers['Cache-Control']='no-store'
+    response=await folio_auth.gate(request,expected_origin,db,ROOT) if secure_site else None
+    if response is None:
+        response=await call_next(request)
+    # Only release-versioned application code is cacheable. No API data or HTML.
+    asset=(request.method=='GET' and response.status_code==200 and
+           request.url.path.startswith('/static/') and request.url.path.count('/')==2 and
+           request.url.path.endswith(('.js','.css')) and request.query_params.get('v')==app.version)
+    response.headers['Cache-Control']='private, max-age=86400' if asset else 'no-store'
     response.headers['X-Content-Type-Options']='nosniff'
     if expected_origin.startswith('https://'):
         response.headers['Strict-Transport-Security']='max-age=31536000'
@@ -150,7 +159,7 @@ class Import(BaseModel):
 @app.get('/Payments/')
 @app.get('/Settings/')
 def home(): return FileResponse(ROOT/'static'/'index.html')
-app.mount('/static', StaticFiles(directory=ROOT/'static'),name='static')
+app.mount('/static', GZipMiddleware(StaticFiles(directory=ROOT/'static'),minimum_size=1024,compresslevel=4),name='static')
 
 def rows(c,sql,args=()): return [dict(r) for r in c.execute(sql,args)]
 
