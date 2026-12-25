@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 import splits
 
 SCHEMA = '''
+CREATE TABLE IF NOT EXISTS cash_minimum(account INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, cents INTEGER NOT NULL CHECK(cents>=0));
 CREATE TABLE IF NOT EXISTS pp_period(start TEXT PRIMARY KEY, paycheck INTEGER NOT NULL, source INTEGER NOT NULL REFERENCES accounts(id), clearing INTEGER NOT NULL REFERENCES accounts(id), lookback INTEGER NOT NULL DEFAULT 28, closed TEXT, snapshot TEXT);
 CREATE TABLE IF NOT EXISTS pp_deposit(period TEXT PRIMARY KEY REFERENCES pp_period(start), tx_id INTEGER UNIQUE NOT NULL);
 CREATE TABLE IF NOT EXISTS pp_done(period TEXT REFERENCES pp_period(start), task TEXT NOT NULL, signature TEXT NOT NULL, PRIMARY KEY(period,task));

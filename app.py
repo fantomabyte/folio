@@ -32,7 +32,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.7.0-beta.14', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.7.0-beta.15', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -357,6 +357,8 @@ import operations_health
 operations_health.install(app,db,init,lambda: LIVE)
 import planning, planning_ods
 planning.install(app,db,init)
+import cashflow
+cashflow.install(app,db,init)
 planning_ods.install(app,db,init)
 import bill_intelligence
 bill_intelligence.install(app,db,init,lambda:LIVE,lambda:DB)
