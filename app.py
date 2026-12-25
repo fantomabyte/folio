@@ -32,7 +32,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.7.0-beta.13', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.7.0-beta.14', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():

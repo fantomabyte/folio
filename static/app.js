@@ -28,14 +28,83 @@ function panel(title,body){return `<div class="panel"><h2>${title}</h2>${body}</
 function card(title,value,caption,cls=''){return `<div class="card"><small>${title}</small><span class="big ${cls}">${money(value)}</span><small>${caption}</small></div>`}
 function lines(a,fn,empty='Nothing to show yet.'){return a.length?a.map(fn).join(''):`<p class="empty">${empty}</p>`}
 function spendingPie(categories,start,end){
-  const parts=FolioPie.slices(categories,n=>labelColor('category',n),FolioPrivacy.number);if(!parts.length)return '<p class="empty">No included spending in this period.</p>';
+  const parts=FolioPie.slices(categories,FolioPie.palette(document.documentElement.dataset.theme),FolioPrivacy.number);if(!parts.length)return '<p class="empty">No included spending in this period.</p>';
   const description=p=>`${p.name}: ${money(p.value)} (${(p.fraction*100).toFixed(1)}%). View transactions`;
   const link=p=>esc(FolioPie.link(p.name,start,end));
   return `<div class="spending-pie"><svg viewBox="0 0 200 200" role="group" aria-label="Spending by category. Select a slice to view transactions.">${parts.map(p=>`<a href="${link(p)}" data-drill="1" data-pie-slice="1" data-dx="${p.dx}" data-dy="${p.dy}" aria-label="${esc(description(p))}"><title>${esc(description(p))}</title>${p.path?`<path d="${p.path}" fill="${p.color}"/>`:`<circle cx="100" cy="100" r="94" fill="${p.color}"/>`}</a>`).join('')}<g class="pie-highlight" aria-hidden="true" pointer-events="none"></g></svg><div class="pie-legend" aria-label="Category amounts">${parts.map(p=>`<a href="${link(p)}" data-drill="1" aria-label="${esc(description(p))}"><span class="pie-swatch" style="background:${p.color}" aria-hidden="true"></span><span>${esc(p.name)}</span><strong>${money(p.value)}</strong><small>${(p.fraction*100).toFixed(1)}%</small></a>`).join('')}</div></div>`;
 }
-function overview(){const {income,expense,categories:cat,uncategorized:review,net_worth,start,end}=state.summary;
-const periodName=overviewPeriods.find(([v])=>v===overviewPeriod)[1];
-return `<div class="toolbar overview-periods" role="group" aria-label="Overview date range">${overviewPeriods.map(([v,l])=>`<button class="secondary period-button" data-period="${v}" aria-pressed="${v===overviewPeriod}">${l}</button>`).join('')}</div><p class="muted" id="overview-range">${esc(dateDisplay(start))} – ${esc(dateDisplay(end))} · ${esc(periodName)}</p><div class="cards">${card('Income',income,'Included transactions','positive')}${card('Spending',expense,'Included transactions')}${card('Available cash',sum(state.accounts.filter(a=>a.kind==='cash'),a=>a.balance),'Current cash balances')}${card('Net worth',net_worth,'Current balance snapshot')}</div>${WorkspaceUI.dashboard()}<div class="overview-layout"><div class="stack">${panel('Spending by category',spendingPie(cat,start,end))}${panel('Net worth history','<div id="worthHistory" role="status">Loading history…</div>')}</div><div class="stack">${FolioCalendar.shell('Recurring Transactions',true,end?.slice(0,7))}${panel('Cash flow & review',`<p class="muted">Net included cash flow for this period</p><span class="big ${income-expense>=0?'positive':'negative'}">${money(income-expense)}</span><div class="line"><span>Uncategorized transactions</span><strong>${review}</strong></div><button class="secondary" data-go="Transactions">Review transactions</button>`)}</div></div>${panel('Recent transactions in this period',table(state.transactions))}`}
+const overviewDate=iso=>new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}).format(new Date(iso+'T00:00:00Z'));
+function metricCard(key,title,value,caption){
+  return `<button type="button" class="card metric-card" data-metric="${key}" aria-expanded="false" aria-controls="metricDetails"><small>${title}</small><span class="big ${key==='income'?'positive':''}">${money(value)}</span><small>${caption} ›</small></button>`;
+}
+function overview(){
+  const {income,expense,categories,net_worth,start,end}=state.summary;
+  const short=['This month','Last month','3 months','6 months','This year','Last year'];
+  return `<div class="toolbar overview-periods" role="group" aria-label="Overview date range">
+    ${overviewPeriods.map(([v,l],i)=>`<button class="secondary period-button" aria-label="${l}" data-period="${v}" aria-pressed="${v===overviewPeriod}">${short[i]}</button>`).join('')}
+    </div><p class="muted" id="overview-range">${overviewDate(start)} – ${overviewDate(end)}</p>
+    <div class="cards">
+      ${metricCard('income','Income',income,'View included income')}
+      ${metricCard('expense','Spending',expense,'View included spending')}
+      ${metricCard('cash','Available cash',sum(state.accounts.filter(a=>a.kind==='cash'),a=>a.balance),'View cash accounts')}
+      ${card('Net worth',net_worth,'Current balance snapshot')}
+    </div>
+    <section hidden class="panel metric-details" id="metricDetails" tabindex="-1"></section>
+    ${WorkspaceUI.dashboard()}
+    <div class="overview-layout"><div class="stack">${panel('Spending by category',spendingPie(categories,start,end))}</div>
+    <div class="stack">${FolioCalendar.shell('Recurring Transactions',true,end?.slice(0,7))}</div></div>
+    ${panel('Recent transactions in this period',table(state.transactions))}
+    ${panel('Net worth history','<div id="worthHistory" role="status">Loading history…</div>')}`;
+}
+function bindMetrics(){
+  const box=$('metricDetails');
+  if(!box)return;
+  const buttons=document.querySelectorAll('[data-metric]');
+  let current,sequence=0;
+  function close(){
+    sequence++;
+    box.hidden=true;
+    box.replaceChildren();
+    current.setAttribute('aria-expanded','false');
+    current.focus();
+    current=null;
+  }
+  async function show(button,offset=0){
+    const id=++sequence,key=button.dataset.metric,cash=key==='cash';
+    current=button;
+    buttons.forEach(b=>b.setAttribute('aria-expanded',String(b===button)));
+    box.hidden=false;
+    box.innerHTML='<p role="status">Loading breakdown…</p>';
+    const {start,end}=state.summary;
+    let body;
+    try{
+      if(cash){
+        const accounts=state.accounts.filter(a=>a.kind==='cash');
+        body='<p>Current cash balances across all cash accounts, independent of the date filter.</p>'+
+          accounts.map(a=>`<div class="line"><span>${esc(a.name)}</span><strong>${money(a.balance)}</strong></div>`).join('');
+      }else{
+        const result=await api('workspace/breakdown?'+new URLSearchParams({start,end,metric:key,offset}));
+        if(id!==sequence||!box.isConnected)return;
+        body=`<p>${overviewDate(start)} – ${overviewDate(end)} · Only included amounts count toward the total. Split transactions appear by category.</p>`+
+          result.entries.map(r=>`<div class="line"><span>${esc(r.merchant)}<small>${overviewDate(r.reporting_date)} · ${esc(r.account)} · ${esc(r.category)}</small></span><strong>${money(Math.abs(r.amount))}</strong></div>`).join('')+
+          (result.entries.length?'':'<p>No included transactions.</p>')+
+          `<div class="toolbar">${offset?'<button class="secondary" data-prev>Previous</button>':''}${result.more?'<button class="secondary" data-next>Next</button>':''}</div>`;
+      }
+    }catch(e){body=`<p role="alert">${esc(e.message)}</p>`;}
+    if(id!==sequence||!box.isConnected)return;
+    box.innerHTML=`<div class="line"><h2>${button.firstElementChild.textContent} · ${esc(button.querySelector('.big').textContent)}</h2><button class="secondary" data-close-detail>Close</button></div>${body}`;
+    box.querySelector('[data-close-detail]').onclick=close;
+    for(const [selector,step] of [['[data-prev]',-25],['[data-next]',25]]){
+      const b=box.querySelector(selector);
+      if(b)b.onclick=()=>show(button,offset+step);
+    }
+    box.focus({preventScroll:true});
+    box.scrollIntoView({block:'start'});
+  }
+  box.addEventListener('dismiss',()=>{if(current)close()});
+  buttons.forEach(b=>b.onclick=()=>current===b?close():show(b));
+  box.onkeydown=e=>{if(e.key==='Escape')close()};
+}
 async function changeOverviewPeriod(value){if(!overviewPeriods.some(([v])=>v===value))return;const serial=++overviewSerial;if(value===overviewPeriod)return;try{const workspace=await api('workspace?period='+value);if(serial!==overviewSerial||page!=='Overview')return;overviewPeriod=value;state={...workspace,plaid:state.plaid};FolioCalendar.resetOverview();render();document.querySelector('[data-period="'+value+'"]').focus()}catch(e){notice(e.message)}}
 const defaultColors={'Uncategorized':'#94a3b8','Income':'#4ade80','Groceries':'#84cc16','Dining & Drinks':'#fb923c','Shopping':'#c084fc','Auto & Transport':'#60a5fa','Bills & Utilities':'#facc15','Entertainment':'#f472b6','Housing':'#2dd4bf','Gifts':'#f87171','Health & Fitness':'#38bdf8','Travel':'#818cf8','Internal Transfers':'#94a3b8','Credit Card Payment':'#94a3b8','Savings Transfer':'#94a3b8'};
 const palette=['#60a5fa','#2dd4bf','#fbbf24','#c084fc','#fb7185','#a3e635','#38bdf8','#f9a8d4'];
@@ -188,7 +257,7 @@ const actions=document.querySelector('.header-actions');
 $('content').innerHTML=({'Overview':overview,'Transactions':transactions,'Accounts':accounts,'Bills':bills,'Budgets':fmShell,'Planning':FolioPlanning.shell,'Payments':FolioBills.shell,'Recurring':()=>FolioCalendar.shell('Recurring transactions')+fmShell(),'Reports':fmShell,'Rules':fmShell,'Data & settings':settings}[page])();
 const destination=$('balanceSync')||document.querySelector('main > header');
 if(actions.parentElement!==destination)destination.append(actions);
-WorkspaceUI.attach();FolioPie.attach($('content'));FolioThemes.attach();FolioCalendar.attach();fmAttach();FolioPlanning.attach();FolioBills.attach();if(page==='Data & settings'){gmailAttach();healthAttach();}if(page==='Transactions'){$('search').oninput=()=>{txQuery=$('search').value;txPage=1;clearTimeout(searchTimer);requestSerial++;searchTimer=setTimeout(filterTx,200)};const changed=()=>{txCategory=$('filter').value;txExcluded=$('exclude').value;txSize=Number($('pageSize').value);txAccount=$('accountFilter').value;txSort=$('sortBy').value;txTransfers=$('transfers').checked;txStart=$('txStart').value;txEnd=$('txEnd').value;txSpending=$('txSpending').checked;if(txSpending){txExcluded='';$('exclude').value=''}txPage=1;if(location.search){const p=new URLSearchParams({category:txCategory,start:txStart,end:txEnd,spending:String(txSpending)});history.replaceState({},'',routes.Transactions+'?'+p)}clearTimeout(searchTimer);filterTx()};for(const id of ['filter','exclude','pageSize','accountFilter','sortBy','transfers','txStart','txEnd','txSpending'])$(id).onchange=changed;$('clearDates').onclick=()=>{$('txStart').value='';$('txEnd').value='';$('txSpending').checked=false;changed()};$('sortDirection').onclick=()=>{txDirection=txDirection==='asc'?'desc':'asc';const b=$('sortDirection'),label=(txDirection==='asc'?'Ascending':'Descending')+'; change sort direction';b.textContent=txDirection==='asc'?'↑':'↓';b.title=label;b.setAttribute('aria-label',label);changed()};filterTx()}}
+WorkspaceUI.attach();bindMetrics();FolioPie.attach($('content'));FolioThemes.attach();FolioCalendar.attach();fmAttach();FolioPlanning.attach();FolioBills.attach();if(page==='Data & settings'){gmailAttach();healthAttach();}if(page==='Transactions'){$('search').oninput=()=>{txQuery=$('search').value;txPage=1;clearTimeout(searchTimer);requestSerial++;searchTimer=setTimeout(filterTx,200)};const changed=()=>{txCategory=$('filter').value;txExcluded=$('exclude').value;txSize=Number($('pageSize').value);txAccount=$('accountFilter').value;txSort=$('sortBy').value;txTransfers=$('transfers').checked;txStart=$('txStart').value;txEnd=$('txEnd').value;txSpending=$('txSpending').checked;if(txSpending){txExcluded='';$('exclude').value=''}txPage=1;if(location.search){const p=new URLSearchParams({category:txCategory,start:txStart,end:txEnd,spending:String(txSpending)});history.replaceState({},'',routes.Transactions+'?'+p)}clearTimeout(searchTimer);filterTx()};for(const id of ['filter','exclude','pageSize','accountFilter','sortBy','transfers','txStart','txEnd','txSpending'])$(id).onchange=changed;$('clearDates').onclick=()=>{$('txStart').value='';$('txEnd').value='';$('txSpending').checked=false;changed()};$('sortDirection').onclick=()=>{txDirection=txDirection==='asc'?'desc':'asc';const b=$('sortDirection'),label=(txDirection==='asc'?'Ascending':'Descending')+'; change sort direction';b.textContent=txDirection==='asc'?'↑':'↓';b.title=label;b.setAttribute('aria-label',label);changed()};filterTx()}}
 function input(name,label,value='',type='text',extra=''){return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`}
 function select(name,label,value,opts){return `<label>${label}<select name="${name}">${opts.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`}
 function editFields(t={}){const category=t.category||'Uncategorized',current=splitTags(t.tags),categories=[...new Set([...state.labels.categories,category])].sort(),tags=[...new Set([...state.labels.tags,...current])].sort();return `<label>Category<select name="category" id="categorySelect">${categories.map(v=>`<option value="${esc(v)}" ${v===category?'selected':''}>${esc(v)}</option>`).join('')}</select></label><label>Tags</label><details class="tag-dropdown"><summary>${current.length?current.map(v=>labelChip('tag',v)).join(' '):'Select tags'}</summary><div class="tag-options">${tags.length?tags.map(v=>`<label><input type="checkbox" name="tag_choice" value="${esc(v)}" ${current.includes(v)?'checked':''}>${labelChip('tag',v)}</label>`).join(''):'<p>No tags yet. Add tags in Data &amp; settings.</p>'}</div></details><input type="hidden" name="tags" value="${esc(t.tags||'')}">`+select('ignored','Exclude from',t.ignored||'',[['','Neither'],['budget','Budget'],['everything','Everything']])+`<label for="txNote">Notes</label><div class="note-tools"><button type="button" class="ghost" id="emojiToggle" aria-expanded="false" aria-controls="emojiPicker">+ Emoji</button><div id="emojiPicker" hidden></div></div><textarea id="txNote" name="note" maxlength="12000">${esc(t.note||'')}</textarea>`}
@@ -367,6 +436,7 @@ async function healthAttach(){
   }catch(e){el.textContent=e.message}
 }
 FolioPrivacy.attach(()=>{
+  if(FolioPrivacy.active())$('metricDetails')?.dispatchEvent(new Event('dismiss'));
   const pie=document.querySelector('.spending-pie');
   if(pie&&state.summary){const {categories,start,end}=state.summary;pie.outerHTML=spendingPie(categories,start,end);FolioPie.attach($('content'));}
   const finance=$('fmBody');if(finance&&fmData&&finance.querySelector('.panel,.cards'))finance.innerHTML=({Budgets:fmBudgets,Recurring:fmRecurring,Reports:fmReports,Rules:fmRules,Bills:fmBills}[page])();

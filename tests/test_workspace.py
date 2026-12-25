@@ -5,6 +5,21 @@ from fastapi.testclient import TestClient
 import app as m
 
 class WorkspaceTests(unittest.TestCase):
+    def test_breakdown_matches_summary(self):
+        with m.db() as c:
+            c.executemany("INSERT INTO transactions(account_id,posted,merchant,amount,category) VALUES(1,?,'Test',?,?)",[(date.today().isoformat(),n,k) for n,k in [(400,'Income'),(500,'Internal Transfer'),(-50,'Savings Transfer')]])
+            c.execute("""INSERT INTO tx_splits VALUES(2,-100,'[{"amount":-70,"category":"Food","ignored":""},{"amount":-30,"category":"Other","ignored":"budget"}]')""")
+        summary=self.get('workspace')['summary']
+        for metric in ('income','expense'):
+            offset=total=0
+            while True:
+                data=self.get(f"workspace/breakdown?metric={metric}&start={summary['start']}&end={summary['end']}&offset={offset}")
+                total+=sum(abs(r['amount']) for r in data['entries'])
+                if not data['more']:break
+                offset+=25
+            self.assertEqual(total,summary[metric])
+        self.assertEqual(summary['income'],400)
+        self.assertEqual(summary['expense'],20270)
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         for name in ('DB','DEMO','LIVE','SANDBOX'):

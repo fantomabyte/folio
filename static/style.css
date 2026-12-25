@@ -505,3 +505,17 @@ html.shielded #privacyShield {
  #planningBody button.copy-amount {grid-column:2;grid-row:2;min-height:44px;justify-self:end}
  .transfer-task:has(details[open]) button.copy-amount {grid-row:3!important}
 }
+
+.toolbar.overview-periods {gap:5px;margin:0}
+.toolbar.overview-periods .period-button {min-height:36px;padding:5px 10px;font-size:.85rem;line-height:1.2;border-radius:8px}
+#overview-range {margin:7px 0 12px;font-size:.9rem}
+.cards button.metric-card {display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;text-align:left;background:var(--panel);color:var(--text);font:inherit;border:1px solid var(--line);white-space:normal}
+.cards button.metric-card:is(:hover,:focus-visible,[aria-expanded=true]) {border-color:var(--accent);background:var(--selected)}
+.metric-card small:last-child {color:var(--accent)}
+.metric-details {scroll-margin-top:90px;margin-bottom:14px}
+.metric-details[hidden] {display:none}
+.metric-details .line span {min-width:0;overflow-wrap:anywhere}
+.metric-details .line strong {white-space:nowrap}
+@media(max-width:760px){
+ .toolbar.overview-periods .period-button {padding:4px 2px;min-height:36px;font-size:clamp(12px,3.3vw,14px)}
+}

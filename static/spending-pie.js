@@ -4,7 +4,7 @@ const FolioPie=(()=>{
   function slices(categories,colorFor,displayNumber=n=>n){
     const rows=categories.filter(([,v])=>Number.isFinite(v)&&v>0).map(([name,value])=>[name,value,displayNumber(value)]),total=rows.reduce((s,[,,v])=>s+v,0),used=new Set();let angle=-Math.PI/2;
     return rows.map(([name,value,display],i)=>{
-      let color=colorFor(name).toLowerCase();
+      let color=colorFor(name,i).toLowerCase();
       if(used.has(color)){let j=i;do{color=`hsl(${(j*137.508)%360} 66% ${48+(j%3)*8}%)`;j++;}while(used.has(color));}
       used.add(color);
       const fraction=display/total,next=angle+fraction*2*Math.PI,mid=(angle+next)/2;
@@ -30,6 +30,17 @@ const FolioPie=(()=>{
       }
     }
   }
-  return {slices,link,attach};
+  function palette(theme){
+    const hue=({dark:166,light:158,ocean:198,forest:91,sunset:26,contrast:60})[theme]??166;
+    const offsets=[0,40,-15,24,55,8,36,-25,18,48,-7,30];
+    const tones=[65,48,77,36,70,50,80,43,69,55,33,58];
+    return (_,i)=>{
+      const k=i%tones.length;
+      const h=(hue+offsets[k]+360+Math.floor(i/tones.length)*0.73)%360;
+      const light=theme==='light'?tones[k]-13:tones[k];
+      return `hsl(${h} ${theme==='contrast'?88:[53,36,32,44][i%4]}% ${light}%)`;
+    };
+  }
+  return {slices,link,attach,palette};
 })();
 if(typeof module!=='undefined')module.exports=FolioPie;

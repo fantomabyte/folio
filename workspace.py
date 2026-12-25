@@ -110,6 +110,8 @@ def overview_bounds(period, as_of=None):
     return shift_month(month,-n), month
 
 
+OVERVIEW_INCLUDED = VISIBLE+" AND t.reporting_date>=? AND t.reporting_date<? AND t.ignored='' AND lower(trim(t.category)) NOT IN ('internal transfer','internal transfers','credit card payment','savings transfer','savings transfers')"
+
 def install(app,db,init,rows,modes):
     amazon_orders.install(app,db,init)
     @app.get('/api/workspace')
@@ -121,9 +123,21 @@ def install(app,db,init,rows,modes):
             prop,net=property_summary(c,accounts)
             start,end=overview_bounds(period)
             bounds=(start.isoformat(),end.isoformat())
-            groups=rows(c,"SELECT t.category, SUM(CASE WHEN t.amount>0 THEN t.amount ELSE 0 END) income, SUM(CASE WHEN t.amount<0 THEN -t.amount ELSE 0 END) expense FROM reporting_allocations t WHERE "+VISIBLE+" AND t.reporting_date>=? AND t.reporting_date<? AND t.ignored='' AND lower(trim(t.category)) NOT IN ('internal transfer','internal transfers','credit card payment','savings transfer','savings transfers') GROUP BY t.category",bounds)
+            groups=rows(c,"SELECT t.category, SUM(CASE WHEN t.amount>0 THEN t.amount ELSE 0 END) income, SUM(CASE WHEN t.amount<0 THEN -t.amount ELSE 0 END) expense FROM reporting_allocations t WHERE "+OVERVIEW_INCLUDED+" GROUP BY t.category",bounds)
             summary={'income':sum(r['income'] for r in groups),'expense':sum(r['expense'] for r in groups),'categories':sorted([[r['category'],r['expense']] for r in groups if r['expense']],key=lambda r:-r[1]),'uncategorized':c.execute('SELECT COUNT(DISTINCT t.id) FROM reporting_allocations t WHERE '+VISIBLE+" AND t.category='Uncategorized' AND t.reporting_date>=? AND t.reporting_date<?",bounds).fetchone()[0],'net_worth':net,'period':period,'start':bounds[0],'end':(end-timedelta(days=1)).isoformat()}
             return {**modes(),'accounts':accounts,'transactions':splits.attach(c,rows(c,COLS+JOIN+' AND t.reporting_date>=? AND t.reporting_date<? ORDER BY t.reporting_date DESC,t.id DESC LIMIT 5',bounds)),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50'),'summary':summary,'labels':catalog(c),'property':prop}
+
+    @app.get('/api/workspace/breakdown')
+    def breakdown(metric:Literal['income','expense'],start:date,end:date,offset:int=Query(0,ge=0)):
+        if end<start or end==date.max:raise HTTPException(422,'Invalid date range')
+        init()
+        sign=' AND t.amount>0' if metric=='income' else ' AND t.amount<0'
+        with db() as c:
+            entries=rows(c,"""SELECT t.reporting_date,t.merchant,t.category,t.amount,a.name AS account
+                FROM reporting_allocations t JOIN accounts a ON a.id=t.account_id WHERE """+
+                OVERVIEW_INCLUDED+sign+" ORDER BY t.reporting_date DESC,t.id DESC,t.category,t.amount LIMIT 26 OFFSET ?",
+                (start.isoformat(),(end+timedelta(days=1)).isoformat(),offset))
+        return {'entries':entries[:25],'more':len(entries)>25}
 
     @app.get('/api/transactions/page')
     def transaction_page(page:int=Query(1,ge=1),size:int=25,q:str=Query('',max_length=300),category:str=Query('',max_length=300),excluded:str='all',

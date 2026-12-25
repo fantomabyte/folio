@@ -6,3 +6,9 @@ test('all positive categories get distinct colors and conserved proportions',()=
 test('drill URL round trips escaped category and exact dates',()=>{
  const u=new URL(pie.link('Food & Drinks / Café','2026-02-01','2026-02-28'),'https://example.invalid');assert.equal(u.pathname,'/Transactions/');assert.equal(u.searchParams.get('category'),'Food & Drinks / Café');assert.equal(u.searchParams.get('start'),'2026-02-01');assert.equal(u.searchParams.get('end'),'2026-02-28');assert.equal(u.searchParams.get('spending'),'true');
 });
+test('overview palette adapts to each theme without repeated swatches',()=>{
+ const themes=['dark','light','ocean','forest','sunset','contrast'];
+ const colors=themes.map(theme=>pie.slices(Array.from({length:30},(_,i)=>[String(i),1]),pie.palette(theme)).map(x=>x.color));
+ for(const palette of colors)assert.equal(new Set(palette).size,30);
+ assert.equal(new Set(colors.map(c=>c[0])).size,6);
+});
