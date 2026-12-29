@@ -24,7 +24,7 @@ body.mint {
 .mint .home-review {background:#103b37b8}
 .mint .home-review:hover {background:#103b37d9}
 .folio-home main>header :is(h1,#subtitle){display:none}
-.folio-home main>header:has(#appBack[hidden]){display:none}
+.folio-home main>header{display:none}
 .folio-home main {min-width:0;--pad:20px}
 .folio-home #content {position:relative;isolation:isolate}
 .folio-home #content:before {content:"";position:absolute;inset:0 0 auto;height:255px;background:var(--hero);z-index:-1;border-radius:26px}
@@ -101,7 +101,6 @@ body #nav .phone-label {font-weight:500}
  #privacyToggle {--symbol:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8'%3E%3Cpath d='M2 12Q12 -3 22 12Q12 27 2 12Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E")}
  body #privacyToggle[aria-pressed=true] {position:relative}
  body #privacyToggle[aria-pressed=true]::after {content:"";position:absolute;width:26px;height:2px;background:white;transform:rotate(-45deg)}
- .folio-home #appBack {color:white}
  .folio-home .home-review {padding-block:15px}
  .folio-home .balance-group summary {font-size:17px}
  .folio-home .balance-group summary strong {font-size:16px}
@@ -121,7 +120,6 @@ body #nav .phone-label {font-weight:500}
  .folio-home .balance-heading h2 {font-size:13px}
  .folio-home .balance-group summary {gap:9px}
  .folio-home main>header {margin:0}
- .folio-home #appBack {background:transparent;color:white}
  .folio-home .home-spend,.folio-home .home-worth {padding-top:14px}
  .folio-home .home-chart,.folio-home .plot-empty {height:72px}
  .folio-home .review-strip {gap:4px}
@@ -202,10 +200,6 @@ html:has(body.folio-home) {overscroll-behavior-y:contain}
 #layoutRows label {margin:0;color:var(--text)}
 .move button {min-width:42px;padding:6px}
 #pinRows input {min-width:0}
-#pullNotice {position:fixed;top:calc(var(--bar,0px) + 10px);z-index:40;left:50%;transform:translateX(-50%);padding:11px 18px;border-radius:28px;background:#123c3a;color:white;text-align:center;box-shadow:0 3px 14px #0002;width:max-content;max-width:90vw;font-size:14px}
-#pullNotice.busy:before {content:"";display:inline-block;width:12px;height:12px;margin-right:9px;border:2px solid #61e4c4;border-top-color:transparent;border-radius:50%;animation:pullSpin .8s linear infinite}
-@keyframes pullSpin {to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){#pullNotice.busy:before{animation:none}}
 @media(max-width:1000px){
  #homeGrid {grid-template-columns:minmax(0,1fr)}
  #homeGrid [data-widget]:is([data-widget="watch"],[data-widget="due"],[data-widget="recent"]) {padding:16px}
@@ -219,10 +213,28 @@ html:has(body.folio-home) {overscroll-behavior-y:contain}
 #layoutRows .move,#pinRows .move {flex-shrink:0}
 #layoutRows .line,#pinRows .line {display:flex;flex-direction:row;align-items:center}
 #layoutRows input {flex-shrink:0}
-@media(max-width:700px){
- .folio-home:has(#pullNotice:not([hidden])) .home-intro {padding-top:62px}
- #pullNotice {background:#d7fff3;color:#123c3a}
- #pullNotice.busy:before {border-color:#14685f;border-top-color:transparent}
-}
 #logs summary,.panel details:has(>summary:first-child) summary {cursor:pointer}
 #logs summary {min-height:44px;padding:12px 0;color:var(--accent);font-weight:600}
+
+.folio-home #content {transition:transform 350ms cubic-bezier(.2,.85,.3,1.12)}
+.folio-home #content.pull-drag {transition:none;will-change:transform}
+#pullNotice,#notice.sync-result:not(:empty) {
+ position:fixed;top:calc(var(--bar,0px) + 7px);left:50%;z-index:30;
+ transform:translateX(-50%);width:max-content;max-width:92vw;
+ background:#d7fff3;color:#123c3a;font-size:14px;box-shadow:0 4px 16px #082f2926
+}
+#pullNotice {display:flex;align-items:center;gap:10px;padding:9px 16px;border-radius:24px;opacity:0;pointer-events:none;transition:opacity .16s}
+body:not(.folio-home) #pullNotice {display:none}
+#pullNotice svg {transform:rotate(-90deg)}
+#pullNotice circle {fill:none;stroke:#14685f;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:100}
+#pullNotice.busy svg {animation:pullSpin .8s linear infinite}
+@keyframes pullSpin {to{transform:rotate(270deg)}}
+#notice.sync-result:not(:empty) {border-radius:15px;padding:13px 45px 13px 16px;min-height:46px;overflow-wrap:anywhere}
+#notice #dismissSync {position:absolute;top:0;right:0;width:44px;height:44px;padding:0;min-height:44px;color:inherit;background:none;border:0;font-size:21px}
+@media(prefers-reduced-motion:reduce){
+ .folio-home #content,#pullNotice {transition:none}
+ #pullNotice.busy svg {animation:none}
+}
+@media(max-width:700px){
+ #notice.sync-result:not(:empty) {top:auto;bottom:calc(var(--dock,68px) + env(safe-area-inset-bottom) + 12px);margin:0}
+}

@@ -9,10 +9,26 @@ const dateDisplay=v=>/^\d{4}-\d{2}-\d{2}/.test(v||'')?`${v.slice(5,7)}-${v.slice
 const pageFromPath=()=>Object.keys(routes).find(k=>routes[k].toLowerCase()===location.pathname.toLowerCase())||'Overview';
 const pages={'Overview':['◈','A clear picture of your money.'],'Transactions':['⇄','Review and organize your financial activity.'],'Accounts':['▤','Manage balances, accounts, assets and liabilities.'],'Bills':['▦','Track upcoming obligations and payments.'],'Budgets':['◉','Plan monthly category spending.'],'Planning':['▣','Reconcile paychecks, funding accounts and card payments.'],'Payments':['⇥','Confirm bills and track manual transfers and payments.'],'Recurring':['↻','Review subscriptions and recurring activity.'],'Reports':['▥','Understand spending, cash flow and net worth.'],'Rules':['≡','Automate future transaction organization.'],'Data & settings':['⚙','Import, export and review changes.']};
 async function api(path,method='GET',data,signal){if(FolioPrivacy.active()&&method!=='GET')throw Error('Turn off Scramble before changing data.');const r=await fetch('/api/'+path,{method,signal,headers:method==='GET'?{}:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(data??{})});if(r.status===401&&window.FolioSession)window.FolioSession.expire();if(!r.ok){let d=await r.json().catch(()=>({detail:r.statusText}));throw Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail));}return r.json()}
-function notice(s){$('notice').textContent=s}
+let syncTimeout;
+function notice(s){
+  clearTimeout(syncTimeout);
+  $('notice').classList.remove('sync-result');
+  $('notice').textContent=s;
+}
+function syncResult(text){
+  notice(text);
+  const box=$('notice'),close=document.createElement('button');
+  close.id='dismissSync';
+  close.type='button';
+  close.textContent='×';
+  close.setAttribute('aria-label','Dismiss sync message');
+  close.onclick=()=>notice('');
+  box.classList.add('sync-result');
+  box.append(close);
+  syncTimeout=setTimeout(()=>notice(''),8000);
+}
 const standalone=window.navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 document.documentElement.classList.toggle('standalone',standalone);
-$('appBack').onclick=()=>{if(history.state?.folioPage)history.back()};
 async function refresh(signal){
   const [workspace,plaid]=await Promise.all([
     api('workspace?period='+overviewPeriod,'GET',undefined,signal),
@@ -354,7 +370,7 @@ $('railToggle').onclick = () => {
 function render(){
  document.body.classList.toggle('folio-home',page==='Overview');
  document.body.classList.toggle('mint',homeMint&&document.documentElement.dataset.theme!=='contrast');
- $('appBack').hidden=!standalone||!history.state?.folioPage; $('mode').textContent=state.live?'Plaid Live':state.sandbox?'Plaid Sandbox':state.demo?'Demo Data':'Local Data';renderShell();$('heading').textContent=page;$('subtitle').textContent=pages[page][1];$('primary').disabled=page==='Overview'&&(!state.plaid.configured||!state.plaid.items?.length||syncBusy);$('primary').textContent=page==='Overview'?'Sync Accounts':page==='Accounts'?'+ Add account':page==='Bills'?'+ Add bill':'+ Add transaction';FolioPolish.syncAge($('lastSync'),page,state.plaid,()=>api('plaid/status'));$('primary').hidden=page==='Data & settings'||page==='Planning'||page==='Payments'||fmPages.includes(page);// Preserve the existing action, click binding and live sync timer across renders.
+ $('mode').textContent=state.live?'Plaid Live':state.sandbox?'Plaid Sandbox':state.demo?'Demo Data':'Local Data';renderShell();$('heading').textContent=page;$('subtitle').textContent=pages[page][1];$('primary').disabled=page==='Overview'&&(!state.plaid.configured||!state.plaid.items?.length||syncBusy);$('primary').textContent=page==='Overview'?'Sync Accounts':page==='Accounts'?'+ Add account':page==='Bills'?'+ Add bill':'+ Add transaction';FolioPolish.syncAge($('lastSync'),page,state.plaid,()=>api('plaid/status'));$('primary').hidden=page==='Data & settings'||page==='Planning'||page==='Payments'||fmPages.includes(page);// Preserve the existing action, click binding and live sync timer across renders.
 const actions=document.querySelector('.header-actions');
 $('content').innerHTML=({'Overview':overview,'Transactions':transactions,'Accounts':accounts,'Bills':bills,'Budgets':fmShell,'Planning':FolioPlanning.shell,'Payments':FolioBills.shell,'Recurring':()=>FolioCalendar.shell('Recurring transactions')+fmShell(),'Reports':fmShell,'Rules':fmShell,'Data & settings':settings}[page])();
 const destination=$('balanceSync')||document.querySelector('main > header');
@@ -460,7 +476,7 @@ document.body.addEventListener('click',async e=>{let b=e.target.closest('button'
 }
 if(d.go){navigate(d.go);if(phoneLayout.matches)window.scrollTo(0,0)}if(d.period)await changeOverviewPeriod(d.period);if(d.quick){const t=(page==='Transactions'?txRows:state.transactions).find(t=>t.id==d.tx);if(!t)throw Error('Transaction not available; refresh and retry.');quickLabel(t,d.quick)}if(d.edit){const t=(page==='Transactions'?txRows:state.transactions).find(t=>t.id==d.edit);if(!t)throw Error('Transaction not available; refresh and retry.');txEditor(t)}if(d.txPage){txPage=Number(d.txPage);filterTx()}if(d.amazonUnlink){if(window.confirm('Remove the order reference? Existing notes will remain editable and this order will not be matched automatically again.')){await api('amazon/unlink/'+d.amazonUnlink,'POST');await refresh();notice('Order unlinked. Notes preserved.')}}if(d.amazonInvoice){const t=(page==='Transactions'?txRows:state.transactions).find(x=>x.id==d.amazonInvoice);if(t)amazonInvoice(t)}if(b.id==='amazonPreview'){await amazonPreview()}if(b.id==='propertyEdit')propertyEditor();if(b.id==='labelEditor')labelEditor();if(d.account)accountEditor(state.accounts.find(t=>t.id==d.account));if(d.bill)billEditor(state.bills.find(t=>t.id==d.bill));if(d.undo){await api('audit/'+d.undo+'/undo','POST');await refresh();notice('Edit reversed.')}if(b.id==='plaidLink'){await startLink(b)}if(d.liabilitiesConsent){await authorizeLiabilities(b,d.liabilitiesConsent)}if(d.cardSuffixes){await retrieveCardSuffixes(b,d.cardSuffixes)}if(b.id==='backfillReview'){await backfillEditor()}if(d.sync||b.id==='syncAll'){await manualSync(d.sync)}if(b.id==='preview'){const f=$('csvfile').files[0];if(!f)throw Error('Choose a CSV file first.');if(f.size>12000000)throw Error('CSV is too large.');const text=await f.text(),r=await api('import/rocketmoney','POST',{text,confirm:false});$('importResult').innerHTML=`<p>${r.rows} rows · ${r.new} new · ${r.duplicates} already imported</p><p>${esc(r.warning)}</p><button id="confirmImport">Import ${r.new} new rows</button>`;$('confirmImport').onclick=async()=>{try{const r=await api('import/rocketmoney','POST',{text,confirm:true});await refresh();notice(`Imported ${r.imported} transactions.`)}catch(err){notice(err.message)}}}}catch(err){notice(err.message)}});
 let syncBusy=false;
-async function manualSync(item){if(syncBusy)return;syncBusy=true;document.querySelectorAll('[data-sync],#syncAll'+(page==='Overview'?',#primary':'')).forEach(b=>b.disabled=true);try{const r=await api(item?'plaid/sync/'+encodeURIComponent(item):'plaid/sync-all','POST');await refresh();notice(item?'Institution synced.':r.failed?'Some accounts need attention. Check bank connections in Settings.':'Accounts synced.')}catch(err){try{await refresh()}catch{}notice(err.message)}finally{syncBusy=false;document.querySelectorAll('[data-sync],#syncAll'+(page==='Overview'?',#primary':'')).forEach(b=>b.disabled=!state.plaid.configured||(b.id==='primary'&&!state.plaid.items?.length))}}
+async function manualSync(item){if(syncBusy)return;syncBusy=true;notice('');document.querySelectorAll('[data-sync],#syncAll'+(page==='Overview'?',#primary':'')).forEach(b=>b.disabled=true);try{const r=await api(item?'plaid/sync/'+encodeURIComponent(item):'plaid/sync-all','POST');await refresh();syncResult(item?'Institution synced.':r.failed?'Some accounts need attention. Check bank connections in Settings.':'Accounts synced.')}catch(err){try{await refresh()}catch{}syncResult(err.message||'Sync failed. Try again.')}finally{syncBusy=false;document.querySelectorAll('[data-sync],#syncAll'+(page==='Overview'?',#primary':'')).forEach(b=>b.disabled=!state.plaid.configured||(b.id==='primary'&&!state.plaid.items?.length))}}
 async function backfillEditor(){
   const r=await api('plaid/backfill/next');
   if(!r.record){notice('No held bank records.');return}

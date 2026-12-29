@@ -45,7 +45,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent)}input[type=fil
 .privacy-control{margin:18px 0 8px}.privacy-control button{width:100%;text-align:left}.privacy-control button[aria-pressed=true]{background:var(--selected);color:var(--accent);border:2px solid var(--accent)}
 #privacyBanner{border:1px solid var(--border);background:var(--selected);color:var(--text);padding:10px 14px;border-radius:8px;margin-bottom:14px;font-weight:600}#privacyBanner[hidden]{display:none}
 /* A privacy session is read-only. Keep navigation, date controls, calendar and drilldown. */
-[data-scramble] main button:not(#appBack,#retryLaunch,.home-pages button,#homeStyle,[data-go],[data-period],[data-tx-page],#sortDirection,#clearDates,[data-cal-day],[data-cal-action],[data-fm="reload"]),[data-scramble] main a:not([data-drill]),[data-scramble] input[type=file],[data-scramble] input[type=search],[data-scramble] dialog{visibility:hidden!important;pointer-events:none!important}
+[data-scramble] main button:not(#dismissSync,#retryLaunch,.home-pages button,#homeStyle,[data-go],[data-period],[data-tx-page],#sortDirection,#clearDates,[data-cal-day],[data-cal-action],[data-fm="reload"]),[data-scramble] main a:not([data-drill]),[data-scramble] input[type=file],[data-scramble] input[type=search],[data-scramble] dialog{visibility:hidden!important;pointer-events:none!important}
 @media(max-width:700px){.privacy-control{margin:8px 0 0}.privacy-control button{width:auto;min-height:44px}}
 @media print{aside,.header-actions,button,input,select,textarea,dialog{display:none!important}body{display:block}main{padding:0;max-width:none}#privacyBanner{display:block!important}/* Fail closed if the browser does not dispatch beforeprint. */html:not([data-scramble]) #content,html:not([data-scramble]) #notice{display:none!important}html:not([data-scramble]) #privacyBanner:after{content:' Turn on Scramble before printing.'}}
 .tx-table .bulk-col{width:34px}.tx-table input[type=checkbox]{width:auto;min-width:16px;height:16px}.review-order{border:1px solid var(--line);border-radius:8px;padding:12px;margin:8px 0;overflow-wrap:anywhere}.review-order p{margin:6px 0}
@@ -429,7 +429,7 @@ html:not([data-scramble]) .tx-table tbody tr:is(:hover,:focus-within) td {backgr
   .balance-widget .account-scroll {max-height:none;overflow:visible;padding-right:0}
 }
 
-#appBack[hidden],#retryLaunch[hidden],#connectionBanner[hidden] {display:none}
+#retryLaunch[hidden],#connectionBanner[hidden] {display:none}
 #launchPanel {text-align:center;padding:24px}
 #launchStatus {color:var(--muted);margin:0}
 #launchPanel:has(#retryLaunch[hidden])::before {
@@ -442,7 +442,6 @@ html:not([data-scramble]) .tx-table tbody tr:is(:hover,:focus-within) td {backgr
 }
 #retryLaunch {margin-top:14px}
 #connectionBanner {padding:10px 12px;background:var(--selected);color:var(--text);margin-bottom:12px;border-radius:10px}
-.standalone #appBack {color:var(--accent);min-height:44px;padding:0 10px;margin-bottom:6px}
 .standalone body {min-height:100dvh}
 .standalone button {touch-action:manipulation}
 .standalone #modal,.standalone #modal.tx-drawer {

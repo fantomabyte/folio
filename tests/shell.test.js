@@ -93,13 +93,8 @@ test('failed launch enables retry without repeating writes',async()=>{
   assert.equal(nodes.retryLaunch.hidden,true);
 });
 
-test('standalone back only goes back within Folio history',()=>{
-  let back=0;
-  const button={},history={state:null,back:()=>back++};
-  vm.runInNewContext(source.slice(source.indexOf("$('appBack').onclick"),source.indexOf('async function refresh(')),{$:()=>button,history});
-  button.onclick();
-  assert.equal(back,0);
-  history.state={folioPage:true};
-  button.onclick();
-  assert.equal(back,1);
+test('primary pages use tab navigation without a separate Back row',()=>{
+  const html=fs.readFileSync(require.resolve('../static/index.html'),'utf8');
+  assert.doesNotMatch(html+source,/appBack/);
+  assert.match(source,/addEventListener\('popstate'/);
 });

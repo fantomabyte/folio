@@ -153,47 +153,78 @@ const Dashboard=(()=>{
   return {attach,arrange,html,due,watch};
 })();
 
-// Only intercept deliberate vertical pulls starting at the top of Home.
+// Track the finger without reflowing the dashboard or moving the docked bars.
 (()=>{
-  let origin,armed=false,pulling=false,pending=false,timer;
+  const content=document.getElementById('content');
   const chip=document.createElement('div');
-  chip.id='pullNotice';chip.hidden=true;chip.setAttribute('role','status');
+  chip.id='pullNotice';
+  chip.setAttribute('role','status');
+  chip.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" pathLength="100"/></svg><span></span>';
   document.body.append(chip);
-  function show(text){
-    clearTimeout(timer);chip.textContent=text;chip.hidden=false;
-  }
-  function clear(){origin=null;armed=pulling=false;if(!pending)chip.hidden=true}
+  const ring=chip.querySelector('circle'),label=chip.lastElementChild;
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const threshold=86;
+  let start,drag=false,pending=false,frame,dy=0;
+  function home(){return document.body.classList.contains('folio-home')}
+  function linked(){return state.plaid.configured&&state.plaid.items?.length}
   function available(){
-    return document.body.classList.contains('folio-home')&&scrollY<=0&&!syncBusy&&!pending&&
-      !FolioPrivacy.active()&&!document.querySelector('dialog[open],#mobileMore:popover-open');
+    return home()&&scrollY<=0&&!syncBusy&&!pending&&!FolioPrivacy.active()&&
+      !document.querySelector('dialog[open],#mobileMore:popover-open');
   }
+  function position(px,progress,text){
+    const offset=reduced.matches?0:px;
+    content.style.transform=offset?'translate3d(0,'+offset+'px,0)':'';
+    chip.style.transform='translate(-50%,'+(reduced.matches?0:Math.min(0,px-55))+'px)';
+    chip.style.opacity=Math.min(1,progress*2);
+    ring.style.strokeDashoffset=100-progress*100;
+    if(label.textContent!==text)label.textContent=text;
+  }
+  function paint(){
+    frame=0;
+    const progress=Math.min(1,dy/threshold);
+    position(120*dy/(dy+85),progress,progress<1?'Pull to refresh':linked()?'Release to sync accounts':'Release to refresh');
+  }
+  function settle(busy=false){
+    cancelAnimationFrame(frame);frame=0;
+    start=null;drag=false;dy=0;
+    content.classList.remove('pull-drag');
+    chip.classList.toggle('busy',busy);
+    position(busy?56:0,busy ? 0.78 : 0,busy?(linked()?'Syncing accounts…':'Refreshing…'):'');
+  }
+  function cancel(){if(start)settle()}
   document.addEventListener('touchstart',e=>{
-    if(pending)return;
-    clear();
-    if(!available()||e.touches.length!==1||e.target.closest('aside,input,select,textarea,dialog,.account-scroll,#dueList'))return;
-    const t=e.touches[0];origin=[t.clientX,t.clientY];
+    cancel();
+    if(e.touches.length!==1||!available()||!content.contains(e.target)||
+       e.target.closest('input,select,textarea,dialog,.account-scroll,#dueList'))return;
+    const t=e.touches[0];start=[t.clientX,t.clientY];
   },{passive:true});
   document.addEventListener('touchmove',e=>{
-    if(!origin)return;
-    if(!available()||e.touches.length!==1)return clear();
-    const dx=Math.abs(e.touches[0].clientX-origin[0]),dy=e.touches[0].clientY-origin[1];
-    if(dy<0||dx>Math.max(8,dy*.75))return clear();
-    if(dy<6&&!pulling)return;
-    if(e.cancelable)e.preventDefault();
-    pulling=true;armed=dy>=86;
-    show(armed?(state.plaid.configured&&state.plaid.items?.length?'Release to sync accounts':'Release to refresh'):'↓ Pull to refresh');
+    if(!start)return;
+    if(e.touches.length!==1||!home()||!e.cancelable)return cancel();
+    const dx=Math.abs(e.touches[0].clientX-start[0]);
+    dy=e.touches[0].clientY-start[1];
+    if(!drag){
+      if(dy<=0||dx>dy)return cancel();
+      if(dy<3)return;
+      drag=true;
+      if(document.getElementById('dismissSync'))notice('');
+      content.classList.add('pull-drag');
+    }
+    e.preventDefault();
+    dy=Math.max(0,dy);
+    if(!frame)frame=requestAnimationFrame(paint);
   },{passive:false});
-  document.addEventListener('touchcancel',clear);
+  document.addEventListener('touchcancel',cancel);
+  document.addEventListener('visibilitychange',cancel);
   document.addEventListener('touchend',async()=>{
-    const run=armed&&available();clear();
-    if(!run)return;
+    if(!start)return;
+    if(!drag||dy<threshold||!available())return cancel();
     pending=true;
-    const bank=state.plaid.configured&&state.plaid.items?.length;
-    show(bank?'Syncing accounts…':'Refreshing…');chip.classList.add('busy');
+    settle(true);
     try{
-      if(bank){await manualSync();show($('notice').textContent||'Check sync status in Settings.')}
-      else{await refresh();show('Refreshed · No connected banks')}
-    }catch{show('Refresh failed. Try again.')}
-    finally{pending=false;chip.classList.remove('busy');timer=setTimeout(clear,3500)}
+      if(linked())await manualSync();
+      else{await refresh();syncResult('Refreshed · No connected banks')}
+    }catch{syncResult('Refresh failed. Try again.')}
+    finally{pending=false;settle()}
   });
 })();
