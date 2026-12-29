@@ -5,7 +5,8 @@
   "start_url": "/Overview/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#101722",
+  "theme_color": "#123c3a",
+  "background_color": "#123c3a",
   "icons": [
     {
       "src": "/static/folio-icon-192.png",

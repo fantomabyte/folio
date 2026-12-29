@@ -1,20 +1,20 @@
 .phone-date {display:none}
-/* Home keeps the user's other pages and dialogs on their chosen theme. */
-body.folio-home {
+/* Shared shell and Mint palette. */
+body {
   --hero:linear-gradient(120deg,#263952,#225453);
   --tint:var(--accent);
   --graph:var(--accent);
   --shadow:0 6px 22px #00000012;
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
 }
-body.folio-home.mint {
+body.mint {
   --hero:linear-gradient(165deg,#123c3a 0%,#14685f 56%,#61e4c4 100%);
-  --hero-header:linear-gradient(110deg,#123c3a,#14685f);
+  --hero-header:#123c3a;
   --tint:#11675c;--graph:#168b80;
   --shadow:0 6px 20px #123c3a0c,0 2px 5px #123c3a04;
   background:#f3f7f6;
 }
-.mint :is(main,aside) {
+body.mint {
   color-scheme:light;--text:#152825;--muted:#526864;--panel:#fff;--bg:#f3f7f6;
   --sidebar:#fff;--input:#fff;--secondary:#edf5f2;--selected:#dcefe9;--track:#dce8e4;
   --line:#e0eae6;--border:#92a9a3;--accent:#11675c;--on-accent:#fff;--focus:#086d61;--danger:#a92831;
@@ -70,9 +70,9 @@ body.folio-home.mint {
 .folio-home .balance-group summary strong {font-size:15px;letter-spacing:-.025em}
 .group-symbol {background:var(--secondary);border-radius:50%;display:grid;place-items:center;width:36px;height:36px}
 .folio-home .review-strip {padding:14px 18px;font-size:14px}
-.folio-home #nav button.active {color:var(--tint);background:var(--selected)}
-.folio-home #nav svg {width:22px;height:22px}
-.folio-home #nav .phone-label {font-weight:500}
+body #nav button.active {color:var(--tint);background:var(--selected)}
+body #nav svg {width:22px;height:22px}
+body #nav .phone-label {font-weight:500}
 .folio-home :is(.home-date,.home-review) :focus-visible,.home-review:focus-visible {outline:3px solid white}
 [data-scramble] .folio-home main :is(.home-pages button,#homeStyle) {pointer-events:auto;opacity:1}
 @media(max-width:1150px){
@@ -88,30 +88,30 @@ body.folio-home.mint {
 @media(max-width:700px){
  .folio-home main {--pad:19px;padding-top:0;background:var(--hero) no-repeat;background-size:100% 260px}
  .folio-home #content:before {display:none}
- .folio-home aside {background:var(--hero-header,var(--hero));color:white;border:none;box-shadow:none;padding-bottom:6px}
- .folio-home .brand,.folio-home .home-date {display:none}
- .folio-home aside {display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:0;position:relative;padding-inline:12px;padding-bottom:9px;padding-top:calc(10px + env(safe-area-inset-top))}
- .folio-home .phone-date {display:flex;align-items:center;gap:0}
+ body aside {background:#123c3a;color:white;border:none;box-shadow:none;padding-bottom:6px}
+ body .brand,.folio-home .home-date {display:none}
+ body aside {display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:0;position:sticky;top:0;z-index:20;padding-inline:12px;padding-bottom:9px;padding-top:calc(10px + env(safe-area-inset-top))}
+ body .phone-date {display:flex;align-items:center;gap:0}
  .phone-date strong {pointer-events:none;position:absolute;left:50%;transform:translateX(-50%);font-size:18px;letter-spacing:-.5px;white-space:nowrap;font-weight:600}
- .phone-date button,.folio-home aside .privacy-control button {display:grid;place-items:center;width:40px;height:44px;min-height:44px;padding:0;background:transparent;border:0;color:white}
- .folio-home aside .privacy-control {display:flex;gap:0}
- .folio-home aside .privacy-control :is(#privacyToggle,#lockNow) {font-size:0;padding:0;gap:0;background:none;border:none}
- .folio-home aside .privacy-control button::before {content:"";width:23px;height:23px;background:currentColor;display:block;mask:var(--symbol) center/contain no-repeat}
+ .phone-date button,body aside .privacy-control button {display:grid;place-items:center;width:40px;height:44px;min-height:44px;padding:0;background:transparent;border:0;color:white}
+ body aside .privacy-control {display:flex;gap:0}
+ body aside .privacy-control :is(#privacyToggle,#lockNow) {font-size:0;line-height:0;display:flex;justify-content:center;align-items:center;padding:0;gap:0;background:none;border:none}
+ body aside .privacy-control button::before {content:"";width:23px;height:23px;background:currentColor;display:block;mask:var(--symbol) center/contain no-repeat}
  #lockNow {--symbol:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8'%3E%3Crect x='5' y='10' width='14' height='11' rx='3'/%3E%3Cpath d='M8 10V7a4 4 0 0 1 8 0v3m-4 4v3'/%3E%3C/svg%3E")}
  #privacyToggle {--symbol:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8'%3E%3Cpath d='M2 12Q12 -3 22 12Q12 27 2 12Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E")}
- .folio-home #privacyToggle[aria-pressed=true] {position:relative}
- .folio-home #privacyToggle[aria-pressed=true]::after {content:"";position:absolute;width:26px;height:2px;background:white;transform:rotate(-45deg)}
+ body #privacyToggle[aria-pressed=true] {position:relative}
+ body #privacyToggle[aria-pressed=true]::after {content:"";position:absolute;width:26px;height:2px;background:white;transform:rotate(-45deg)}
  .folio-home #appBack {color:white}
  .folio-home .home-review {padding-block:15px}
  .folio-home .balance-group summary {font-size:17px}
  .folio-home .balance-group summary strong {font-size:16px}
- .folio-home #nav .phone-label {font-size:12px}
- .folio-home #nav button {min-height:62px}
- .folio-home #nav button.active {font-weight:600}
+ body #nav .phone-label {font-size:12px}
+ body #nav button {min-height:62px}
+ body #nav button.active {font-weight:600}
 
- .folio-home #nav {background:var(--panel);box-shadow:0 -4px 20px #123c3a0b;border:0}
- .folio-home #nav button {color:var(--muted);border-radius:0}
- .folio-home #nav button.active {background:none;color:var(--tint);box-shadow:inset 0 2px var(--tint)}
+ body #nav {background:var(--panel);box-shadow:0 -4px 20px #123c3a0b;border:0}
+ body #nav button {color:var(--muted);border-radius:0}
+ body #nav button.active {background:none;color:var(--tint);box-shadow:inset 0 2px var(--tint)}
  .home-intro {padding:0 4px 12px}
  .home-date {margin-bottom:7px}
  .home-review {padding:12px 15px;border-radius:21px}
@@ -134,4 +134,34 @@ body.folio-home.mint {
  .folio-home .balance-heading {padding-inline:0}
  #homeTrack .card {padding:9px}
 }
-.folio-home aside .privacy-control button[hidden] {display:none}
+body aside .privacy-control button[hidden] {display:none}
+
+.overview-top + .overview-layout {margin-top:18px}
+body.mint :is(button,input,textarea,select) {font-family:inherit}
+body.mint:not(.folio-home) :is(.panel,.card,.account-group,.plan-summary),body.mint dialog {
+ background:var(--panel);border:0;border-radius:20px;box-shadow:var(--shadow)
+}
+body.mint:not(.folio-home) :is(h1,h2,h3,.big) {letter-spacing:-.035em}
+body.mint:not(.folio-home) h2 {font-size:18px}
+body.mint:not(.folio-home) main>header {align-items:center}
+body.mint:not(.folio-home) main>header p {color:var(--muted);margin:4px 0}
+body.mint:not(.folio-home) :is(.toolbar,.view-picker,.paycheck-steps) button {border-radius:12px}
+body.mint:not(.folio-home) button.secondary {border-color:var(--line)}
+body.mint:not(.folio-home) :is(.account-group,.view-picker) {padding:12px 16px}
+body.mint:not(.folio-home) .account-group .panel {background:var(--bg);box-shadow:none;border-radius:14px}
+body.mint:not(.folio-home) .view-picker {background:var(--panel);border-radius:18px;box-shadow:var(--shadow)}
+body.mint:not(.folio-home) .card .big {margin:8px 0}
+body.mint .plan-warning {color:#895400}
+body.mint .flow-alert {color:#895400}
+@media screen and (max-width:700px){
+ html {--bar:calc(63px + env(safe-area-inset-top));scroll-padding-top:calc(var(--bar) + 8px);background:#123c3a}
+ body {background:var(--bg);min-height:100dvh}
+ body aside {height:var(--bar);padding-left:calc(12px + env(safe-area-inset-left));padding-right:calc(12px + env(safe-area-inset-right))}
+ body aside::before {content:"";position:absolute;bottom:100%;left:0;right:0;height:100px;background:#123c3a;pointer-events:none}
+ body .plan-summary {top:var(--bar)}
+ body.mint:not(.folio-home) main>header {padding:16px 18px;border-radius:20px;background:var(--panel);box-shadow:var(--shadow)}
+ body.mint:not(.folio-home) main>header h1 {font-size:25px}
+ body.mint:not(.folio-home) .panel {padding:16px}
+ body.mint:not(.folio-home) #content>.panel+.panel {margin-top:18px}
+ body.mint .tx-table tbody tr {background:var(--panel);border-color:var(--line)}
+}

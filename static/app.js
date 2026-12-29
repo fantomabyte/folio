@@ -67,36 +67,63 @@ function homeWorth(rows){
 }
 let homeMint=true;
 try{homeMint=localStorage.getItem('folio.homeStyle')!=='theme'}catch{}
+function setMint(value){
+ homeMint=value;
+ try{localStorage.setItem('folio.homeStyle',value?'mint':'theme')}catch{}
+ document.body.classList.toggle('mint',value&&document.documentElement.dataset.theme!=='contrast');
+}
+function toggleMint(){
+ if(document.documentElement.dataset.theme==='contrast'){
+   if(!$('themePreference'))navigate('Data & settings');
+   $('themePreference')?.focus();
+   return;
+ }
+ setMint(!homeMint);
+ const select=$('themePreference');
+ if(select){
+   const change=select.onchange;
+   FolioThemes.attach();
+   select.onchange=change;
+   if(homeMint)select.value='mint';
+ }
+ document.querySelectorAll('#homeStyle,.phone-date button:last-child').forEach(b=>{
+   b.title=homeMint?'Use saved theme':'Use Folio mint theme';
+   b.setAttribute('aria-label',b.title);
+ });
+}
+function dateControls(){
+  const date=new Date().toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+  const label=document.documentElement.dataset.theme==='contrast'?'Choose theme':homeMint?'Use saved theme':'Use Folio mint theme';
+  return `<div class="home-date"><button data-go="Data &amp; settings" aria-label="Settings">${homeIcon('M4 6h7m4 0h5M4 12h2m4 0h10M4 18h9m4 0h3M11 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0')}</button><strong>${esc(date)}</strong>
+    <button id="homeStyle" aria-label="${label}" title="${label}">${homeIcon('M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z')}</button></div>`;
+}
 function bindHome(){
  document.querySelector('aside .phone-date')?.remove();
  const track=$('homeTrack');
- if(!track)return;
- const mobile=document.querySelector('.home-date').cloneNode(true);
+ const bar=document.createElement('div');
+ bar.innerHTML=dateControls();
+ const mobile=bar.firstElementChild;
  mobile.className='phone-date';
  const style=mobile.querySelector('#homeStyle');
  style.removeAttribute('id');
- style.onclick=()=>$('homeStyle').click();
+ style.onclick=toggleMint;
  document.querySelector('aside').prepend(mobile);
+ if(!track)return;
  const dots=[...document.querySelectorAll('.home-pages button')];
  const mark=i=>dots.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
  track.onscroll=()=>mark(Math.round(track.scrollLeft/(track.children[1].offsetLeft-track.children[0].offsetLeft||1)));
  dots.forEach((b,i)=>b.onclick=()=>{track.scrollLeft=track.children[i].offsetLeft-track.children[0].offsetLeft;mark(i)});
  $('periodChoice').onchange=e=>changeOverviewPeriod(e.target.value);
- $('homeStyle').onclick=()=>{
-   homeMint=!homeMint;
-   try{localStorage.setItem('folio.homeStyle',homeMint?'mint':'theme')}catch{}
-   render();
- };
+ $('homeStyle').onclick=toggleMint;
  $('worthJump').onclick=()=>$('worthHistory').scrollIntoView({block:'center'});
 }
 function overview(){
   const {income,expense,categories,net_worth,start,end,uncategorized}=state.summary;
-  const date=new Date().toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+
   const params=new URLSearchParams({category:'Uncategorized',start,end});
   const arrow=homeIcon('M9 6l6 6-6 6');
   return `<div class="home-intro">
-    <div class="home-date"><button data-go="Data &amp; settings" aria-label="Settings">${homeIcon('M4 6h7m4 0h5M4 12h2m4 0h10M4 18h9m4 0h3M11 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0')}</button><strong>${esc(date)}</strong>
-    <button id="homeStyle" aria-label="${homeMint?'Use saved theme':'Use Folio mint theme'}" title="${homeMint?'Use saved theme':'Use Folio mint theme'}">${homeIcon('M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z')}</button></div>
+    ${dateControls()}
     <a class="home-review" data-drill="1" href="${routes.Transactions}?${params}">
     ${homeIcon('M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 9 3 3 5-6')}
     <span><b>Review transactions</b><small>${uncategorized?uncategorized+' uncategorized':'All categorized'} · ${overviewPeriods.find(([v])=>v===overviewPeriod)[1]}</small></span>${arrow}</a></div>
@@ -325,13 +352,28 @@ $('railToggle').onclick = () => {
 
 function render(){
  document.body.classList.toggle('folio-home',page==='Overview');
- document.body.classList.toggle('mint',page==='Overview'&&homeMint&&document.documentElement.dataset.theme!=='contrast');
+ document.body.classList.toggle('mint',homeMint&&document.documentElement.dataset.theme!=='contrast');
  $('appBack').hidden=!standalone||!history.state?.folioPage; $('mode').textContent=state.live?'Plaid Live':state.sandbox?'Plaid Sandbox':state.demo?'Demo Data':'Local Data';renderShell();$('heading').textContent=page;$('subtitle').textContent=pages[page][1];$('primary').disabled=page==='Overview'&&(!state.plaid.configured||!state.plaid.items?.length||syncBusy);$('primary').textContent=page==='Overview'?'Sync Accounts':page==='Accounts'?'+ Add account':page==='Bills'?'+ Add bill':'+ Add transaction';FolioPolish.syncAge($('lastSync'),page,state.plaid,()=>api('plaid/status'));$('primary').hidden=page==='Data & settings'||page==='Planning'||page==='Payments'||fmPages.includes(page);// Preserve the existing action, click binding and live sync timer across renders.
 const actions=document.querySelector('.header-actions');
 $('content').innerHTML=({'Overview':overview,'Transactions':transactions,'Accounts':accounts,'Bills':bills,'Budgets':fmShell,'Planning':FolioPlanning.shell,'Payments':FolioBills.shell,'Recurring':()=>FolioCalendar.shell('Recurring transactions')+fmShell(),'Reports':fmShell,'Rules':fmShell,'Data & settings':settings}[page])();
 const destination=$('balanceSync')||document.querySelector('main > header');
 if(actions.parentElement!==destination)destination.append(actions);
-WorkspaceUI.attach();bindHome();bindMetrics();CashFlow.attach();FolioPie.attach($('content'));FolioThemes.attach();FolioCalendar.attach();fmAttach();FolioPlanning.attach();FolioBills.attach();if(page==='Data & settings'){gmailAttach();healthAttach();}if(page==='Transactions'){$('search').oninput=()=>{txQuery=$('search').value;txPage=1;clearTimeout(searchTimer);requestSerial++;searchTimer=setTimeout(filterTx,200)};const changed=()=>{txCategory=$('filter').value;txExcluded=$('exclude').value;txSize=Number($('pageSize').value);txAccount=$('accountFilter').value;txSort=$('sortBy').value;txTransfers=$('transfers').checked;txStart=$('txStart').value;txEnd=$('txEnd').value;txSpending=$('txSpending').checked;if(txSpending){txExcluded='';$('exclude').value=''}txPage=1;if(location.search){const p=new URLSearchParams({category:txCategory,start:txStart,end:txEnd,spending:String(txSpending)});history.replaceState({},'',routes.Transactions+'?'+p)}clearTimeout(searchTimer);filterTx()};for(const id of ['filter','exclude','pageSize','accountFilter','sortBy','transfers','txStart','txEnd','txSpending'])$(id).onchange=changed;$('clearDates').onclick=()=>{$('txStart').value='';$('txEnd').value='';$('txSpending').checked=false;changed()};$('sortDirection').onclick=()=>{txDirection=txDirection==='asc'?'desc':'asc';const b=$('sortDirection'),label=(txDirection==='asc'?'Ascending':'Descending')+'; change sort direction';b.textContent=txDirection==='asc'?'↑':'↓';b.title=label;b.setAttribute('aria-label',label);changed()};filterTx()}}
+WorkspaceUI.attach();bindHome();bindMetrics();CashFlow.attach();FolioPie.attach($('content'));FolioThemes.attach();
+const themeChoice=$('themePreference');
+if(themeChoice){
+ themeChoice.add(new Option('Folio Mint','mint'),0);
+ if(document.body.classList.contains('mint'))themeChoice.value='mint';
+ const applyTheme=themeChoice.onchange;
+ themeChoice.onchange=()=>{
+   if(themeChoice.value!=='mint')applyTheme();
+   else if(document.documentElement.dataset.theme==='contrast'){
+     themeChoice.value='light';applyTheme();themeChoice.value='mint';
+   }
+   setMint(themeChoice.value==='mint');
+   bindHome();
+ };
+}
+FolioCalendar.attach();fmAttach();FolioPlanning.attach();FolioBills.attach();if(page==='Data & settings'){gmailAttach();healthAttach();}if(page==='Transactions'){$('search').oninput=()=>{txQuery=$('search').value;txPage=1;clearTimeout(searchTimer);requestSerial++;searchTimer=setTimeout(filterTx,200)};const changed=()=>{txCategory=$('filter').value;txExcluded=$('exclude').value;txSize=Number($('pageSize').value);txAccount=$('accountFilter').value;txSort=$('sortBy').value;txTransfers=$('transfers').checked;txStart=$('txStart').value;txEnd=$('txEnd').value;txSpending=$('txSpending').checked;if(txSpending){txExcluded='';$('exclude').value=''}txPage=1;if(location.search){const p=new URLSearchParams({category:txCategory,start:txStart,end:txEnd,spending:String(txSpending)});history.replaceState({},'',routes.Transactions+'?'+p)}clearTimeout(searchTimer);filterTx()};for(const id of ['filter','exclude','pageSize','accountFilter','sortBy','transfers','txStart','txEnd','txSpending'])$(id).onchange=changed;$('clearDates').onclick=()=>{$('txStart').value='';$('txEnd').value='';$('txSpending').checked=false;changed()};$('sortDirection').onclick=()=>{txDirection=txDirection==='asc'?'desc':'asc';const b=$('sortDirection'),label=(txDirection==='asc'?'Ascending':'Descending')+'; change sort direction';b.textContent=txDirection==='asc'?'↑':'↓';b.title=label;b.setAttribute('aria-label',label);changed()};filterTx()}}
 function input(name,label,value='',type='text',extra=''){return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`}
 function select(name,label,value,opts){return `<label>${label}<select name="${name}">${opts.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`}
 function editFields(t={}){const category=t.category||'Uncategorized',current=splitTags(t.tags),categories=[...new Set([...state.labels.categories,category])].sort(),tags=[...new Set([...state.labels.tags,...current])].sort();return `<label>Category<select name="category" id="categorySelect">${categories.map(v=>`<option value="${esc(v)}" ${v===category?'selected':''}>${esc(v)}</option>`).join('')}</select></label><label>Tags</label><details class="tag-dropdown"><summary>${current.length?current.map(v=>labelChip('tag',v)).join(' '):'Select tags'}</summary><div class="tag-options">${tags.length?tags.map(v=>`<label><input type="checkbox" name="tag_choice" value="${esc(v)}" ${current.includes(v)?'checked':''}>${labelChip('tag',v)}</label>`).join(''):'<p>No tags yet. Add tags in Data &amp; settings.</p>'}</div></details><input type="hidden" name="tags" value="${esc(t.tags||'')}">`+select('ignored','Exclude from',t.ignored||'',[['','Neither'],['budget','Budget'],['everything','Everything']])+`<label for="txNote">Notes</label><div class="note-tools"><button type="button" class="ghost" id="emojiToggle" aria-expanded="false" aria-controls="emojiPicker">+ Emoji</button><div id="emojiPicker" hidden></div></div><textarea id="txNote" name="note" maxlength="12000">${esc(t.note||'')}</textarea>`}
