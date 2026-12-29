@@ -40,16 +40,21 @@ const CashFlow=(()=>{
   async function attach(){
     const box=$('flowHome'),id=++serial;
     if(!box)return;
-    if(FolioPrivacy.active()){box.textContent='Cash flow hidden while Scramble is on.';return;}
+    function message(text){
+      box.innerHTML='<div class="panel" data-widget="safe"></div>';
+      box.firstChild.textContent=text;Dashboard.arrange();
+    }
+    if(FolioPrivacy.active()){message('Cash flow hidden while Scramble is on.');$('dueList').textContent='Hidden while Scramble is on.';return;}
     try{
       const d=await api('cash-flow?as_of='+today());
       if(!box.isConnected||id!==serial)return;
+      Dashboard.due(d);
       const s=safe(d);
       if(!s){
-        box.innerHTML='<h2>Safe to Spend</h2><p>Open a paycheck plan covering today to calculate spending room and forecast balances.</p><button data-go="Planning">Open planning</button>';
+        box.innerHTML='<div class="panel" data-widget="safe"><h2>Safe to Spend</h2><p>Open a paycheck plan covering today to calculate spending room and forecast balances.</p><button data-go="Planning">Open planning</button></div>';Dashboard.arrange();
         return;
       }
-      box.innerHTML=`<div class="flow-safe"><div class="flow-row"><h2>Safe to Spend</h2><small>Until ${overviewDate(d.payday)}</small></div>
+      box.innerHTML=`<div class="panel flow-safe" data-widget="safe"><div class="flow-row"><h2>Safe to Spend</h2><small>Until ${overviewDate(d.payday)}</small></div>
         <div class="big ${s.remaining<0?'negative':'positive'}">${money(Math.max(0,s.remaining))}</div>
         <div class="flow-row"><span>${esc(s.a.name)}</span><strong>${s.remaining<0?money(-s.remaining)+' short':money(Math.floor(s.remaining/s.days))+' / day'}</strong></div>
         ${d.notes.map(n=>`<p class="plan-warning">${esc(n)}</p>`).join('')}
@@ -57,7 +62,7 @@ const CashFlow=(()=>{
         ${line('Current balance',s.a.balance)}${line('Reserved',-s.committed)}${line('Minimum balance',-s.a.minimum)}
         ${s.reserved.map(e=>line(e.name,e.amount)).join('')}
         <p>Estimate through the day before payday. Future deposits and unspent category budgets are excluded. Completed checklist items are assumed reflected in your balance. Verify pending activity and automatic payments after syncing.</p>
-        </details></div><div id="flowProjection"></div>`;
+        </details></div><div id="flowProjection" class="panel" data-widget="flow"></div>`;Dashboard.arrange();
       function draw(){
         const a=d.accounts.find(x=>x.id===selected)||s.a,p=project(d,a,days);
         const root=box.querySelector('#flowProjection');
@@ -83,7 +88,7 @@ const CashFlow=(()=>{
           v=>api('cash-flow/minimum/'+a.id,'PUT',{cents:Math.round(Number(v.amount)*100)}));
       }
       draw();
-    }catch(e){if(id===serial)box.textContent='Cash flow unavailable. '+e.message}
+    }catch(e){if(id===serial){message('Cash flow unavailable.');$('dueList').textContent='Bills unavailable.'}}
   }
   return {attach,safe,project};
 })();

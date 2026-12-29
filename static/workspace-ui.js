@@ -1,7 +1,7 @@
 'use strict';
 const WorkspaceUI = (() => {
   const stages = ['Paycheck','Obligations','Card funding','Review','Payments & Transfers','Close','Goals & debt','History'];
-  const paymentViews = ['Review inbox','Payments','Connections','History'];
+  const paymentViews = ['Review inbox','Payments','Connections','Logs'];
   let stage = 0, paymentView = 0, period = '';
 
   function sectionPicker(root, labels, selected, groups, change) {
@@ -14,7 +14,7 @@ const WorkspaceUI = (() => {
       for (const child of buttons) child.setAttribute('aria-pressed',String(child.value === String(index)));
       for (const panel of panels) {
         const title = panel.querySelector('h2')?.textContent;
-        panel.hidden = index !== -1 && !!groups[title] && !groups[title].includes(index);
+        panel.hidden = title==="Bill synchronization history" ? index!==3 : index !== -1 && !!groups[title] && !groups[title].includes(index);
       }
       change(index);
     }
@@ -208,13 +208,13 @@ const WorkspaceUI = (() => {
   function dashboard() {
 
     const due = state.bills.filter(b=>!b.paid && b.due <= today());
-    return `<div class="overview-layout beta-overview">
-      <div class="panel balance-widget">
+    return `
+      <div data-widget="balances" class="panel balance-widget">
         <div class="balance-heading"><h2>Account balances</h2><div id="balanceSync"></div></div>
         <div class="account-scroll" role="region" aria-label="All account balances">${balanceGroups(state.accounts)}</div>
       </div>
-      ${panel('Paycheck plan','<div id="currentPlan" role="status">Loading plan…</div><button data-go="Planning">Open planning</button>')}
-      </div><div class="review-strip"><strong>Needs review</strong>
+      <div data-widget="plan">${panel('Paycheck plan','<div id="currentPlan" role="status">Loading plan…</div><button data-go="Planning">Open planning</button>')}
+      </div><div class="review-strip" data-widget="review"><strong>Needs review</strong>
 
       <button class="ghost" data-go="Bills">${due.length} unpaid bills due through today</button>
       <button class="ghost" data-go="Payments">Bill inbox →</button></div>`;

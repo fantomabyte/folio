@@ -128,16 +128,48 @@ def install(app,db,init,rows,modes):
             summary={'daily':[[r[0],r[1]] for r in daily],'income':sum(r['income'] for r in groups),'expense':sum(r['expense'] for r in groups),'categories':sorted([[r['category'],r['expense']] for r in groups if r['expense']],key=lambda r:-r[1]),'uncategorized':c.execute('SELECT COUNT(DISTINCT t.id) FROM reporting_allocations t WHERE '+VISIBLE+" AND t.category='Uncategorized' AND t.reporting_date>=? AND t.reporting_date<?",bounds).fetchone()[0],'net_worth':net,'period':period,'start':bounds[0],'end':(end-timedelta(days=1)).isoformat()}
             return {**modes(),'accounts':accounts,'transactions':splits.attach(c,rows(c,COLS+JOIN+' AND t.reporting_date>=? AND t.reporting_date<? ORDER BY t.reporting_date DESC,t.id DESC LIMIT 5',bounds)),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50'),'summary':summary,'labels':catalog(c),'property':prop}
 
+    @app.get('/api/workspace/watch')
+    def watch(as_of:date):
+        if as_of<date(1,2,1) or as_of==date.max:raise HTTPException(422,"Invalid month")
+        from finance import shift_month
+        init()
+        start=as_of.replace(day=1)
+        prior=shift_month(start,-1)
+        previous_end=min(start,prior+timedelta(days=as_of.day))
+        with db() as c:
+            # Compare identical elapsed days, capped at the prior month's end.
+            return rows(c,"""WITH spending AS (
+                SELECT t.merchant,t.category,
+                    CASE WHEN t.reporting_date>=? THEN -t.amount ELSE 0 END current,
+                    CASE WHEN t.reporting_date<? THEN -t.amount ELSE 0 END previous
+                FROM reporting_allocations t WHERE """+OVERVIEW_INCLUDED+""" AND t.amount<0)
+                SELECT 'category' kind,category name,sum(current) total,sum(previous) prior FROM spending GROUP BY category
+                UNION ALL
+                SELECT 'merchant',merchant,sum(current),sum(previous) FROM spending GROUP BY merchant
+                ORDER BY total DESC,name""",(start.isoformat(),previous_end.isoformat(),prior.isoformat(),(as_of+timedelta(days=1)).isoformat()))
+
+    @app.get('/api/workspace/merchants')
+    def merchants(q:str=''):
+        init()
+        with db() as c:
+            return [r[0] for r in c.execute("SELECT merchant FROM register_transactions t WHERE "+VISIBLE+
+                " AND amount<0 AND instr(lower(merchant),lower(?)) GROUP BY merchant ORDER BY max(reporting_date) DESC,merchant LIMIT 50",(q,))]
+
     @app.get('/api/workspace/breakdown')
-    def breakdown(metric:Literal['income','expense'],start:date,end:date,offset:int=Query(0,ge=0)):
+    def breakdown(metric:Literal['income','expense'],start:date,end:date,offset:int=Query(0,ge=0),merchant:str|None=None,category:str|None=None):
         if end<start or end==date.max:raise HTTPException(422,'Invalid date range')
         init()
         sign=' AND t.amount>0' if metric=='income' else ' AND t.amount<0'
+        args=[start.isoformat(),(end+timedelta(days=1)).isoformat()]
+        for field,value in [('merchant',merchant),('category',category)]:
+            if value is not None:
+                sign+=' AND t.'+field+'=?'
+                args.append(value)
         with db() as c:
             entries=rows(c,"""SELECT t.reporting_date,t.merchant,t.category,t.amount,a.name AS account
                 FROM reporting_allocations t JOIN accounts a ON a.id=t.account_id WHERE """+
                 OVERVIEW_INCLUDED+sign+" ORDER BY t.reporting_date DESC,t.id DESC,t.category,t.amount LIMIT 26 OFFSET ?",
-                (start.isoformat(),(end+timedelta(days=1)).isoformat(),offset))
+                (*args,offset))
         return {'entries':entries[:25],'more':len(entries)>25}
 
     @app.get('/api/transactions/page')

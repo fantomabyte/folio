@@ -5,6 +5,39 @@ from fastapi.testclient import TestClient
 import app as m
 
 class WorkspaceTests(unittest.TestCase):
+    def test_watch_totals_and_exact_merchant(self):
+        day=date.today().isoformat()
+        with m.db() as c:
+            c.execute("""INSERT INTO tx_splits VALUES(2,-100,'[{"amount":-70,"category":"Food","ignored":""},{"amount":-30,"category":"Other","ignored":"budget"}]')""")
+        pins=self.get('workspace/watch?as_of='+day)
+        for kind in ('merchant','category'):
+            self.assertEqual(sum(p['total'] for p in pins if p['kind']==kind),20270)
+        data=self.get(f'workspace/breakdown?metric=expense&start={day}&end={day}&merchant=Amazon%202')
+        self.assertEqual([x['amount'] for x in data['entries']],[-70])
+        self.assertNotIn('Amazon 205',self.get('workspace/merchants?q=205'))
+
+    def test_watch_elapsed_days(self):
+        with m.db() as c:
+            c.executemany("INSERT INTO transactions(account_id,posted,merchant,amount,category) VALUES(1,?,'Market',?,'Food')",[('2024-02-29',-55),('2024-03-01',-100),('2024-03-02',-50)])
+        def values(day):
+            r=next(x for x in self.get('workspace/watch?as_of=2024-03-'+day) if x['name']=='Market')
+            return r['total'],r['prior']
+        self.assertEqual(values('01'),(100,0))
+        self.assertEqual(values('31'),(150,55))
+
+    def test_upcoming_unique_payment_match(self):
+        day=date.today().isoformat()
+        with m.db() as c:
+            c.execute("INSERT INTO bills(name,amount,due) VALUES('Market',500,?)",(day,))
+            c.execute("INSERT INTO transactions(account_id,posted,merchant,amount) VALUES(1,?,'Market',-500)",(day,))
+        def matched():
+            return self.get('cash-flow?as_of='+day)['upcoming'][0].get('possible')
+        self.assertTrue(matched())
+        with m.db() as c:
+            self.assertFalse(c.execute("SELECT paid FROM bills WHERE name='Market'").fetchone()[0])
+            c.execute("INSERT INTO transactions(account_id,posted,merchant,amount) VALUES(1,?,'Market',-500)",(day,))
+        self.assertFalse(matched())
+
     def test_breakdown_matches_summary(self):
         with m.db() as c:
             c.executemany("INSERT INTO transactions(account_id,posted,merchant,amount,category) VALUES(1,?,'Test',?,?)",[(date.today().isoformat(),n,k) for n,k in [(400,'Income'),(500,'Internal Transfer'),(-50,'Savings Transfer')]])

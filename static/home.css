@@ -165,3 +165,64 @@ body.mint .flow-alert {color:#895400}
  body.mint:not(.folio-home) #content>.panel+.panel {margin-top:18px}
  body.mint .tx-table tbody tr {background:var(--panel);border-color:var(--line)}
 }
+
+/* Personal dashboard */
+.sidefoot {display:none}
+html:has(body.folio-home) {overscroll-behavior-y:contain}
+#homeGrid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:18px;margin:16px 0}
+#homeGrid #flowHome {display:contents}
+#homeGrid [data-widget] {margin:0;min-width:0}
+#homeGrid .offstage {display:none}
+#homeGrid #flowHome .flow-safe {border:0;padding:20px}
+#homeGrid [data-widget="review"],#homeGrid [data-widget="worth"],#homeGrid [data-widget="calendar"] {grid-column:1/-1}
+#homeGrid .panel {margin-bottom:0}
+#homeGrid [data-widget="balances"] {padding:0}
+#homeGrid .calendar-panel {margin:0}
+#customHome {display:block;margin:20px auto}
+.dash-heading,.move,#layoutRows label {display:flex;align-items:center;gap:6px}
+.dash-heading {justify-content:space-between;margin-bottom:6px}
+#homeGrid .dash-heading h2 {margin:0;font-size:17px;letter-spacing:-.025em}
+#homeGrid .dash-heading button {width:auto;padding:4px;color:var(--accent);text-decoration:underline;text-underline-offset:4px;border:0;white-space:nowrap;font-size:14px}
+#homeGrid small {color:var(--muted)}
+#pins,#dueList {display:grid;gap:10px;margin-top:14px}
+#pins {grid-template-columns:repeat(2,minmax(0,1fr))}
+#dueList {grid-auto-columns:145px;grid-auto-flow:column;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:6px}
+#pins button,#dueList button {display:flex;flex-direction:column;align-items:start;justify-content:flex-start;gap:5px;min-width:0;text-align:left;border:0;border-radius:17px;background:var(--secondary);padding:14px;color:var(--text);font-size:15px;overflow-wrap:anywhere;white-space:normal}
+#dueList button {scroll-snap-align:start;align-items:center;text-align:center}
+#pins button:hover,#dueList button:hover,#homeGrid .dash-tx:hover {background:var(--selected)}
+#pins strong,#dueList strong {font-size:19px;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+#pins small,#dueList small,.dash-tx small {font-weight:450;display:block}
+#dueList button>span:nth-child(2),#pins button>span:nth-child(2) {flex:1}
+#pins progress {width:100%;height:8px;accent-color:var(--accent)}
+#pins .negative,#dueList .negative {color:var(--danger)}
+#pinDetail {margin-top:15px}
+#homeGrid .dash-tx {display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:9px;background:transparent;border:0;border-top:1px solid var(--line);border-radius:0;text-align:left;width:100%;padding:13px 0;color:var(--text);font-size:15px;font-weight:550}
+.dash-tx>span:nth-child(2) {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#layoutRows input {width:20px;height:20px;margin:0}
+#layoutRows label {margin:0;color:var(--text)}
+.move button {min-width:42px;padding:6px}
+#pinRows input {min-width:0}
+#pullNotice {position:fixed;top:calc(var(--bar,0px) + 10px);z-index:40;left:50%;transform:translateX(-50%);padding:11px 18px;border-radius:28px;background:#123c3a;color:white;text-align:center;box-shadow:0 3px 14px #0002;width:max-content;max-width:90vw;font-size:14px}
+#pullNotice.busy:before {content:"";display:inline-block;width:12px;height:12px;margin-right:9px;border:2px solid #61e4c4;border-top-color:transparent;border-radius:50%;animation:pullSpin .8s linear infinite}
+@keyframes pullSpin {to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#pullNotice.busy:before{animation:none}}
+@media(max-width:1000px){
+ #homeGrid {grid-template-columns:minmax(0,1fr)}
+ #homeGrid [data-widget]:is([data-widget="watch"],[data-widget="due"],[data-widget="recent"]) {padding:16px}
+}
+#pins i,#homeGrid .merchant-initial {display:grid;place-items:center;background:var(--selected);width:32px;height:32px;border-radius:50%;color:var(--accent);font-size:15px;font-weight:600}
+#pins .category-icon {height:20px;width:20px;margin:0}
+#homeGrid .dash-heading button {background:none}
+#homeGrid .dash-heading button:hover {background:var(--secondary)}
+#homeGrid .dash-tx small {text-align:left}
+#homeGrid .dash-tx .muted {color:var(--muted)}
+#layoutRows .move,#pinRows .move {flex-shrink:0}
+#layoutRows .line,#pinRows .line {display:flex;flex-direction:row;align-items:center}
+#layoutRows input {flex-shrink:0}
+@media(max-width:700px){
+ .folio-home:has(#pullNotice:not([hidden])) .home-intro {padding-top:62px}
+ #pullNotice {background:#d7fff3;color:#123c3a}
+ #pullNotice.busy:before {border-color:#14685f;border-top-color:transparent}
+}
+#logs summary,.panel details:has(>summary:first-child) summary {cursor:pointer}
+#logs summary {min-height:44px;padding:12px 0;color:var(--accent);font-weight:600}

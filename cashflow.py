@@ -19,6 +19,7 @@ def build(c, today):
         AND start BETWEEN ? AND ? ORDER BY start""", ((today-timedelta(days=13)).isoformat(), horizon))
     schedules, late = finance.upcoming(c, today, 59)
     pending = [e for e in late+schedules if e['forecast'] and e['amount']]
+    upcoming = [dict(e) for e in late+schedules if e['amount']<0]
     events, notes = [], []
     names = {a['id']:a['name'] for a in accounts}
     source = payday = None
@@ -49,6 +50,17 @@ def build(c, today):
                     pending.remove(match)
                     when = match['date']
                 dates[f"bill-{item['id']}-{item['account']}"] = when
+                occurrence = next((e for e in upcoming if 'account' not in e and anchor<=e['date']<until
+                                   and e['amount']==-item['amount'] and e['name'].strip().casefold()==item['name'].strip().casefold()),None)
+                if occurrence is not None:
+                    occurrence.update(autopay=bool(item['autopay']),account=item['account'])
+                elif item['amount']:
+                    occurrence=dict(name=item['name'],amount=-item['amount'],date=anchor,source='plan',
+                                    autopay=bool(item['autopay']),account=item['account'],estimated=not item['confirmed'])
+                    upcoming.append(occurrence)
+                if not item['autopay'] and any(t['key']==f"bill-{item['id']}-{item['account']}" and t['complete'] for t in plan['tasks']):
+                    if occurrence is not None:
+                        upcoming.remove(occurrence)
                 if item['autopay']:
                     add(item['account'],when,item['name'],-item['amount'],'Autopay')
             elif item['autopay'] and item['account']!=payer:
@@ -78,7 +90,24 @@ def build(c, today):
         source = None
         notes.append('Open a paycheck plan covering today to see Safe to Spend and scheduled cash flow.')
     events.sort(key=lambda e:(e['date'],e['amount']>0,e['name']))
-    return dict(today=start, accounts=accounts, source=source, payday=payday,
+    # Suggest only unique one-to-one matches. Never change a checklist or bank record.
+    posted = planning.rows(c, """SELECT id,merchant,amount,account_id,posted FROM transactions t
+        WHERE posted BETWEEN ? AND ? AND amount<0 AND NOT EXISTS
+        (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id)""",((today-timedelta(days=62)).isoformat(),start))
+    candidates={}
+    for i,e in enumerate(upcoming):
+        if e['source']=='plan' or abs((date.fromisoformat(e['date'])-today).days)>59:
+            continue
+        candidates[i]=[t['id'] for t in posted if t['amount']==e['amount']
+            and t['merchant'].strip().casefold()==e['name'].strip().casefold()
+            and e.get('account',t['account_id'])==t['account_id']
+            and abs((date.fromisoformat(t['posted'])-date.fromisoformat(e['date'])).days)<=3]
+    from collections import Counter
+    counts=Counter(key for matches in candidates.values() for key in matches)
+    for i,matches in candidates.items():
+        if len(matches)==1 and counts[matches[0]]==1:
+            upcoming[i]['possible']=True
+    return dict(upcoming=sorted(upcoming,key=lambda e:e['date']),today=start, accounts=accounts, source=source, payday=payday,
                 events=events, notes=list(dict.fromkeys(notes)),
                 coverage=max((planning.end(p['start']).isoformat() for p in periods),default=None))
 
