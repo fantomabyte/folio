@@ -176,6 +176,17 @@ const WorkspaceUI = (() => {
     const type=a.deposit_type||String(a.name).match(/\b(checking|savings)\b/i)?.[1].toLowerCase();
     return type==='savings'?'savings':'checking';
   }
+  function groupIcon(key){
+    const path={
+      checking:'M2 9l10-6 10 6H2zm4 3v6m6-6v6m6-6v6M3 21h18',
+      savings:'M4 10Q6 5 14 6l4-3v5l3 2v5l-3 1-1 4h-3l-1-2H9l-1 2H5l-1-6Q1 14 2 10m7-1h4m3 2v1',
+      credit:'M3 5h18v14H3zM3 10h18M6 15h4',
+      investment:'M4 20v-7h3v7zM11 20V8h3v12zM18 20V3h3v17z',
+      asset:'M3 12l9-8 9 8m-16-1v9h14v-9M10 20v-6h4v6',
+      liability:'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3'
+    };
+    return `<i class="group-symbol"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${path[key]}"/></svg></i>`;
+  }
   function balanceGroups(accounts){
     const groups=new Map();
     for(const a of FolioCalendar.sortAccounts(accounts)){
@@ -187,7 +198,7 @@ const WorkspaceUI = (() => {
       const items=groups.get(key);
       const total=items.reduce((n,a)=>n+a.balance,0);
       return `<details class="balance-group" data-kind="${key}" ${expandedBalances.has(key)?'open':''}>
-        <summary><span>${label} <small>(${items.length})</small></span>
+        <summary>${groupIcon(key)}<span>${label} <small>(${items.length})</small></span>
           <strong class="${total<0?'negative':''}">${money(total)}</strong></summary>
         ${items.map(a=>`<div class="line"><div>${esc(a.name)}<small>${esc(a.institution||'Manual')}</small></div>
           <strong class="${a.balance<0?'negative':''}">${money(a.balance)}</strong></div>`).join('')}
@@ -195,9 +206,8 @@ const WorkspaceUI = (() => {
     }).join('')||'<p>No accounts yet.</p>';
   }
   function dashboard() {
-    const {start,end,uncategorized} = state.summary;
+
     const due = state.bills.filter(b=>!b.paid && b.due <= today());
-    const params = new URLSearchParams({category:'Uncategorized',start,end});
     return `<div class="overview-layout beta-overview">
       <div class="panel balance-widget">
         <div class="balance-heading"><h2>Account balances</h2><div id="balanceSync"></div></div>
@@ -205,7 +215,7 @@ const WorkspaceUI = (() => {
       </div>
       ${panel('Paycheck plan','<div id="currentPlan" role="status">Loading plan…</div><button data-go="Planning">Open planning</button>')}
       </div><div class="review-strip"><strong>Needs review</strong>
-      <a data-drill="1" href="${routes.Transactions}?${params}">${uncategorized} uncategorized in period</a>
+
       <button class="ghost" data-go="Bills">${due.length} unpaid bills due through today</button>
       <button class="ghost" data-go="Payments">Bill inbox →</button></div>`;
   }
@@ -248,7 +258,7 @@ const WorkspaceUI = (() => {
       return;
     }
     api('finance').then(data=>{
-      if (history.isConnected) history.innerHTML = trend(data.snapshots);
+      if (history.isConnected){history.innerHTML = trend(data.snapshots);homeWorth(data.snapshots)}
     }).catch(()=>{history.textContent='History unavailable.';});
     loadPlan();
   }

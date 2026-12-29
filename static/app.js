@@ -37,18 +37,88 @@ const overviewDate=iso=>new Intl.DateTimeFormat('en-US',{month:'short',day:'nume
 function metricCard(key,title,value,caption){
   return `<div class="card metric-card"><small>${title}</small><span class="big ${key==='income'?'positive':''}">${money(value)}</span><button type="button" data-metric="${key}" aria-expanded="false" aria-controls="metricDetails">${caption} &gt;</button></div>`;
 }
+const homeIcon=path=>`<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+function homePlot(series,from,to){
+  if(FolioPrivacy.active())return '<div class="plot-empty">Chart hidden while Scramble is on</div>';
+  if(!series.length)return '<div class="plot-empty">No activity in this period</div>';
+  const lo=Math.min(...series.map(r=>r[1])),hi=Math.max(...series.map(r=>r[1]));
+  const span=Math.max(1,Date.parse(to)-Date.parse(from));
+  const points=series.map(([day,n])=>[6+308*(Date.parse(day)-Date.parse(from))/span,73-63*(n-lo)/(hi-lo||1)]);
+  const last=points.at(-1),path='M'+points.map(p=>p.join(' ')).join(' L');
+  return `<svg class="home-chart" aria-hidden="true" viewBox="0 0 320 84" preserveAspectRatio="none">
+   <path d="M4 15H316 M4 44H316 M4 73H316" stroke="var(--line)" stroke-dasharray="4 5"/>
+   <path d="${path} V80 H6Z" fill="currentColor" opacity=".12"/>
+   <path d="${path}" stroke="currentColor" stroke-width="3" stroke-linejoin="round" fill="none"/>
+   <circle cx="${last[0]}" cy="${last[1]}" r="5" fill="var(--panel)" stroke="currentColor" stroke-width="3"/></svg>`;
+}
+function homeSpend(){
+ const {start,end,daily}=state.summary;
+ let n=0;
+ if(!daily?.length)return homePlot([],start,end);
+ const series=daily.map(([day,total])=>[day,n+=total]);
+ const initial=new Date(Date.parse(start)-86400000).toISOString().slice(0,10);
+ return homePlot([[initial,0],...series,[end,n]],initial,end);
+}
+function homeWorth(rows){
+ const target=$('homeWorthPlot');
+ if(!target)return;
+ const points=rows.slice(-30).map(r=>[r.day,r.total]);
+ target.innerHTML=points.length>1?homePlot(points,points[0][0],points.at(-1)[0]):'<div class="plot-empty">History starts with two daily snapshots</div>';
+}
+let homeMint=true;
+try{homeMint=localStorage.getItem('folio.homeStyle')!=='theme'}catch{}
+function bindHome(){
+ document.querySelector('aside .phone-date')?.remove();
+ const track=$('homeTrack');
+ if(!track)return;
+ const mobile=document.querySelector('.home-date').cloneNode(true);
+ mobile.className='phone-date';
+ const style=mobile.querySelector('#homeStyle');
+ style.removeAttribute('id');
+ style.onclick=()=>$('homeStyle').click();
+ document.querySelector('aside').prepend(mobile);
+ const dots=[...document.querySelectorAll('.home-pages button')];
+ const mark=i=>dots.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+ track.onscroll=()=>mark(Math.round(track.scrollLeft/(track.children[1].offsetLeft-track.children[0].offsetLeft||1)));
+ dots.forEach((b,i)=>b.onclick=()=>{track.scrollLeft=track.children[i].offsetLeft-track.children[0].offsetLeft;mark(i)});
+ $('periodChoice').onchange=e=>changeOverviewPeriod(e.target.value);
+ $('homeStyle').onclick=()=>{
+   homeMint=!homeMint;
+   try{localStorage.setItem('folio.homeStyle',homeMint?'mint':'theme')}catch{}
+   render();
+ };
+ $('worthJump').onclick=()=>$('worthHistory').scrollIntoView({block:'center'});
+}
 function overview(){
-  const {income,expense,categories,net_worth,start,end}=state.summary;
-  const short=['This month','Last month','3 months','6 months','This year','Last year'];
-  return `<div class="toolbar overview-periods" role="group" aria-label="Overview date range">
-    ${overviewPeriods.map(([v,l],i)=>`<button class="secondary period-button" aria-label="${l}" data-period="${v}" aria-pressed="${v===overviewPeriod}">${short[i]}</button>`).join('')}
-    </div><p class="muted" id="overview-range">${overviewDate(start)} – ${overviewDate(end)}</p>
-    <div class="overview-top"><div class="cards overview-metrics">
+  const {income,expense,categories,net_worth,start,end,uncategorized}=state.summary;
+  const date=new Date().toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+  const params=new URLSearchParams({category:'Uncategorized',start,end});
+  const arrow=homeIcon('M9 6l6 6-6 6');
+  return `<div class="home-intro">
+    <div class="home-date"><button data-go="Data &amp; settings" aria-label="Settings">${homeIcon('M4 6h7m4 0h5M4 12h2m4 0h10M4 18h9m4 0h3M11 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0')}</button><strong>${esc(date)}</strong>
+    <button id="homeStyle" aria-label="${homeMint?'Use saved theme':'Use Folio mint theme'}" title="${homeMint?'Use saved theme':'Use Folio mint theme'}">${homeIcon('M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z')}</button></div>
+    <a class="home-review" data-drill="1" href="${routes.Transactions}?${params}">
+    ${homeIcon('M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 9 3 3 5-6')}
+    <span><b>Review transactions</b><small>${uncategorized?uncategorized+' uncategorized':'All categorized'} · ${overviewPeriods.find(([v])=>v===overviewPeriod)[1]}</small></span>${arrow}</a></div>
+    <div class="overview-top">
+    <div id="homeTrack" aria-label="Financial overview" role="region">
+    <div class="home-slide home-spend">
+      <div class="home-label">Spending<select id="periodChoice" aria-label="Overview date range">${overviewPeriods.map(([v,l])=>`<option value="${v}" ${v===overviewPeriod?'selected':''}>${l}</option>`).join('')}</select></div>
+      <span class="big">${money(expense)}</span><div id="spendPlot">${homeSpend()}</div>
+      <div id="overview-range">${overviewDate(start)} – ${overviewDate(end)}</div>
+      <button class="home-link" data-metric="expense" aria-expanded="false" aria-controls="metricDetails">${homeIcon('M3 6h18v13H3zM3 10h18M7 15h3')}<span>Included spending</span>${arrow}</button>
+    </div>
+    <div class="cards overview-metrics home-slide">
       ${metricCard('income','Income',income,'Included income')}
       ${metricCard('expense','Spending',expense,'Included spending')}
       ${metricCard('cash','Available cash',sum(state.accounts.filter(a=>a.kind==='cash'),a=>a.balance),'Cash accounts')}
       ${card('Net worth',net_worth,'Current snapshot')}
     </div>
+    <div class="home-slide home-worth"><div class="home-label">Net worth</div><span class="big">${money(net_worth)}</span>
+      <div id="homeWorthPlot"><div class="plot-empty">Balance history</div></div><small>Recent daily balances</small>
+      <button class="home-link" id="worthJump">${homeIcon('M4 4v16h16M8 15v-3m5 3V7m5 8v-5')}<span>View net worth</span>${arrow}</button></div>
+    </div>
+    <div class="home-pages">${['Spending','All totals','Net worth'].map((l,i)=>`<button aria-label="${l}" aria-pressed="${i===0}"></button>`).join('')}</div>
     <section hidden class="panel metric-details" id="metricDetails" tabindex="-1"></section>
     ${WorkspaceUI.dashboard()}
     <div id="flowHome" class="panel"><p role="status">Loading cash flow…</p></div></div>
@@ -93,7 +163,7 @@ function bindMetrics(){
       }
     }catch(e){body=`<p role="alert">${esc(e.message)}</p>`;}
     if(id!==sequence||!box.isConnected)return;
-    box.innerHTML=`<div class="line"><h2>${button.parentElement.firstElementChild.textContent} · ${esc(button.parentElement.querySelector('.big').textContent)}</h2><button class="secondary" data-close-detail>Close</button></div>${body}`;
+    box.innerHTML=`<div class="line"><h2>${esc(({income:'Income',expense:'Spending',cash:'Available cash'})[key])} · ${esc(button.parentElement.querySelector('.big').textContent)}</h2><button class="secondary" data-close-detail>Close</button></div>${body}`;
     box.querySelector('[data-close-detail]').onclick=close;
     for(const [selector,step] of [['[data-prev]',-25],['[data-next]',25]]){
       const b=box.querySelector(selector);
@@ -106,7 +176,7 @@ function bindMetrics(){
   buttons.forEach(b=>b.onclick=()=>current===b?close():show(b));
   box.onkeydown=e=>{if(e.key==='Escape')close()};
 }
-async function changeOverviewPeriod(value){if(!overviewPeriods.some(([v])=>v===value))return;const serial=++overviewSerial;if(value===overviewPeriod)return;try{const workspace=await api('workspace?period='+value);if(serial!==overviewSerial||page!=='Overview')return;overviewPeriod=value;state={...workspace,plaid:state.plaid};FolioCalendar.resetOverview();render();document.querySelector('[data-period="'+value+'"]').focus()}catch(e){notice(e.message)}}
+async function changeOverviewPeriod(value){if(!overviewPeriods.some(([v])=>v===value))return;const serial=++overviewSerial;if(value===overviewPeriod)return;try{const workspace=await api('workspace?period='+value);if(serial!==overviewSerial||page!=='Overview')return;overviewPeriod=value;state={...workspace,plaid:state.plaid};FolioCalendar.resetOverview();render();$('periodChoice').focus({preventScroll:true})}catch(e){notice(e.message)}}
 const defaultColors={'Uncategorized':'#94a3b8','Income':'#4ade80','Groceries':'#84cc16','Dining & Drinks':'#fb923c','Shopping':'#c084fc','Auto & Transport':'#60a5fa','Bills & Utilities':'#facc15','Entertainment':'#f472b6','Housing':'#2dd4bf','Gifts':'#f87171','Health & Fitness':'#38bdf8','Travel':'#818cf8','Internal Transfers':'#94a3b8','Credit Card Payment':'#94a3b8','Savings Transfer':'#94a3b8'};
 const palette=['#60a5fa','#2dd4bf','#fbbf24','#c084fc','#fb7185','#a3e635','#38bdf8','#f9a8d4'];
 const splitTags=v=>(v||'').split(',').map(x=>x.trim()).filter(Boolean);
@@ -253,12 +323,15 @@ $('railToggle').onclick = () => {
   try { localStorage.setItem('folio.compact',compact ? '1' : '0'); } catch {}
 };
 
-function render(){ $('appBack').hidden=!standalone||!history.state?.folioPage; $('mode').textContent=state.live?'Plaid Live':state.sandbox?'Plaid Sandbox':state.demo?'Demo Data':'Local Data';renderShell();$('heading').textContent=page;$('subtitle').textContent=pages[page][1];$('primary').disabled=page==='Overview'&&(!state.plaid.configured||!state.plaid.items?.length||syncBusy);$('primary').textContent=page==='Overview'?'Sync Accounts':page==='Accounts'?'+ Add account':page==='Bills'?'+ Add bill':'+ Add transaction';FolioPolish.syncAge($('lastSync'),page,state.plaid,()=>api('plaid/status'));$('primary').hidden=page==='Data & settings'||page==='Planning'||page==='Payments'||fmPages.includes(page);// Preserve the existing action, click binding and live sync timer across renders.
+function render(){
+ document.body.classList.toggle('folio-home',page==='Overview');
+ document.body.classList.toggle('mint',page==='Overview'&&homeMint&&document.documentElement.dataset.theme!=='contrast');
+ $('appBack').hidden=!standalone||!history.state?.folioPage; $('mode').textContent=state.live?'Plaid Live':state.sandbox?'Plaid Sandbox':state.demo?'Demo Data':'Local Data';renderShell();$('heading').textContent=page;$('subtitle').textContent=pages[page][1];$('primary').disabled=page==='Overview'&&(!state.plaid.configured||!state.plaid.items?.length||syncBusy);$('primary').textContent=page==='Overview'?'Sync Accounts':page==='Accounts'?'+ Add account':page==='Bills'?'+ Add bill':'+ Add transaction';FolioPolish.syncAge($('lastSync'),page,state.plaid,()=>api('plaid/status'));$('primary').hidden=page==='Data & settings'||page==='Planning'||page==='Payments'||fmPages.includes(page);// Preserve the existing action, click binding and live sync timer across renders.
 const actions=document.querySelector('.header-actions');
 $('content').innerHTML=({'Overview':overview,'Transactions':transactions,'Accounts':accounts,'Bills':bills,'Budgets':fmShell,'Planning':FolioPlanning.shell,'Payments':FolioBills.shell,'Recurring':()=>FolioCalendar.shell('Recurring transactions')+fmShell(),'Reports':fmShell,'Rules':fmShell,'Data & settings':settings}[page])();
 const destination=$('balanceSync')||document.querySelector('main > header');
 if(actions.parentElement!==destination)destination.append(actions);
-WorkspaceUI.attach();bindMetrics();CashFlow.attach();FolioPie.attach($('content'));FolioThemes.attach();FolioCalendar.attach();fmAttach();FolioPlanning.attach();FolioBills.attach();if(page==='Data & settings'){gmailAttach();healthAttach();}if(page==='Transactions'){$('search').oninput=()=>{txQuery=$('search').value;txPage=1;clearTimeout(searchTimer);requestSerial++;searchTimer=setTimeout(filterTx,200)};const changed=()=>{txCategory=$('filter').value;txExcluded=$('exclude').value;txSize=Number($('pageSize').value);txAccount=$('accountFilter').value;txSort=$('sortBy').value;txTransfers=$('transfers').checked;txStart=$('txStart').value;txEnd=$('txEnd').value;txSpending=$('txSpending').checked;if(txSpending){txExcluded='';$('exclude').value=''}txPage=1;if(location.search){const p=new URLSearchParams({category:txCategory,start:txStart,end:txEnd,spending:String(txSpending)});history.replaceState({},'',routes.Transactions+'?'+p)}clearTimeout(searchTimer);filterTx()};for(const id of ['filter','exclude','pageSize','accountFilter','sortBy','transfers','txStart','txEnd','txSpending'])$(id).onchange=changed;$('clearDates').onclick=()=>{$('txStart').value='';$('txEnd').value='';$('txSpending').checked=false;changed()};$('sortDirection').onclick=()=>{txDirection=txDirection==='asc'?'desc':'asc';const b=$('sortDirection'),label=(txDirection==='asc'?'Ascending':'Descending')+'; change sort direction';b.textContent=txDirection==='asc'?'↑':'↓';b.title=label;b.setAttribute('aria-label',label);changed()};filterTx()}}
+WorkspaceUI.attach();bindHome();bindMetrics();CashFlow.attach();FolioPie.attach($('content'));FolioThemes.attach();FolioCalendar.attach();fmAttach();FolioPlanning.attach();FolioBills.attach();if(page==='Data & settings'){gmailAttach();healthAttach();}if(page==='Transactions'){$('search').oninput=()=>{txQuery=$('search').value;txPage=1;clearTimeout(searchTimer);requestSerial++;searchTimer=setTimeout(filterTx,200)};const changed=()=>{txCategory=$('filter').value;txExcluded=$('exclude').value;txSize=Number($('pageSize').value);txAccount=$('accountFilter').value;txSort=$('sortBy').value;txTransfers=$('transfers').checked;txStart=$('txStart').value;txEnd=$('txEnd').value;txSpending=$('txSpending').checked;if(txSpending){txExcluded='';$('exclude').value=''}txPage=1;if(location.search){const p=new URLSearchParams({category:txCategory,start:txStart,end:txEnd,spending:String(txSpending)});history.replaceState({},'',routes.Transactions+'?'+p)}clearTimeout(searchTimer);filterTx()};for(const id of ['filter','exclude','pageSize','accountFilter','sortBy','transfers','txStart','txEnd','txSpending'])$(id).onchange=changed;$('clearDates').onclick=()=>{$('txStart').value='';$('txEnd').value='';$('txSpending').checked=false;changed()};$('sortDirection').onclick=()=>{txDirection=txDirection==='asc'?'desc':'asc';const b=$('sortDirection'),label=(txDirection==='asc'?'Ascending':'Descending')+'; change sort direction';b.textContent=txDirection==='asc'?'↑':'↓';b.title=label;b.setAttribute('aria-label',label);changed()};filterTx()}}
 function input(name,label,value='',type='text',extra=''){return `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`}
 function select(name,label,value,opts){return `<label>${label}<select name="${name}">${opts.map(([v,t])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`}
 function editFields(t={}){const category=t.category||'Uncategorized',current=splitTags(t.tags),categories=[...new Set([...state.labels.categories,category])].sort(),tags=[...new Set([...state.labels.tags,...current])].sort();return `<label>Category<select name="category" id="categorySelect">${categories.map(v=>`<option value="${esc(v)}" ${v===category?'selected':''}>${esc(v)}</option>`).join('')}</select></label><label>Tags</label><details class="tag-dropdown"><summary>${current.length?current.map(v=>labelChip('tag',v)).join(' '):'Select tags'}</summary><div class="tag-options">${tags.length?tags.map(v=>`<label><input type="checkbox" name="tag_choice" value="${esc(v)}" ${current.includes(v)?'checked':''}>${labelChip('tag',v)}</label>`).join(''):'<p>No tags yet. Add tags in Data &amp; settings.</p>'}</div></details><input type="hidden" name="tags" value="${esc(t.tags||'')}">`+select('ignored','Exclude from',t.ignored||'',[['','Neither'],['budget','Budget'],['everything','Everything']])+`<label for="txNote">Notes</label><div class="note-tools"><button type="button" class="ghost" id="emojiToggle" aria-expanded="false" aria-controls="emojiPicker">+ Emoji</button><div id="emojiPicker" hidden></div></div><textarea id="txNote" name="note" maxlength="12000">${esc(t.note||'')}</textarea>`}
@@ -437,6 +510,10 @@ async function healthAttach(){
   }catch(e){el.textContent=e.message}
 }
 FolioPrivacy.attach(()=>{
+  if($('spendPlot'))$('spendPlot').innerHTML=homeSpend();
+  if($('homeWorthPlot'))$('homeWorthPlot').replaceChildren();
+  if(!FolioPrivacy.active()&&$('homeTrack'))WorkspaceUI.attach();
+
   CashFlow.attach();
   if(FolioPrivacy.active())$('metricDetails')?.dispatchEvent(new Event('dismiss'));
   const pie=document.querySelector('.spending-pie');

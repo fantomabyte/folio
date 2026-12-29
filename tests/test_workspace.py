@@ -20,6 +20,7 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(total,summary[metric])
         self.assertEqual(summary['income'],400)
         self.assertEqual(summary['expense'],20270)
+        self.assertEqual(summary["daily"],[[date.today().isoformat(),20270]])
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         for name in ('DB','DEMO','LIVE','SANDBOX'):
