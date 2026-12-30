@@ -23,6 +23,57 @@ class FinanceTests(unittest.TestCase):
 
     def post(self,path,body):return self.client.post('/api/finance/'+path,json=body)
 
+    def test_recurring_suggestion_lifecycle(self):
+        with m.db() as c:
+            for n in (0,7,14):
+                self.tx(c,'News',-500,posted=self.today-timedelta(days=n))
+        d=self.get()
+        item=d['suggestions'][0]
+        self.assertEqual((item['annual'],d['tracking']['annual'],d['forecast']['expense']),(26000,0,0))
+        for hidden in (True,False):
+            self.post('recurring-visibility',dict(token=item['token'],hidden=hidden)).raise_for_status()
+            self.assertEqual(len(self.get()['suggestions']),int(not hidden))
+        data=dict(name='Weekly paper',merchant='News',kind='subscription',amount=-500,
+                  account_id=1,next_due=item['next_due'],cadence='weekly')
+        self.post('recurring',data).raise_for_status()
+        self.assertEqual(self.post('recurring',data).status_code,409)
+        d=self.get()
+        self.assertEqual((d['suggestions'],d['tracking']['annual'],d['forecast']['expense']),([],26000,0))
+
+    def test_subscription_history(self):
+        with m.db() as c:
+            for n,amount in ((31,-950),(1,-1150)):
+                self.tx(c,'Video',amount,posted=self.today-timedelta(days=n))
+            self.tx(c,'Gym',-5000,posted=self.today-timedelta(days=65))
+        for name,cost in [('Video',950),('Gym',5000)]:
+            self.post('recurring',dict(name=name,amount=-cost,kind='subscription',
+                cadence='monthly',account_id=1,next_due=self.today.isoformat())).raise_for_status()
+        video,gym=self.get()['recurring']
+        self.assertEqual(video['increase'],200)
+        self.assertTrue(gym['inactive'])
+        self.assertFalse(video['inactive'])
+        self.assertEqual(self.get()['tracking']['annual'],71400)
+
+    def test_recurring_bills_and_card_guard(self):
+        with m.db() as c:
+            c.execute("INSERT INTO bills(name,due,amount,cadence) VALUES('Music',?,900,'monthly')",(self.today.isoformat(),))
+        v=dict(name='Music',kind='subscription',cadence='monthly',amount=-900,next_due=self.today.isoformat())
+        self.assertEqual(self.post('recurring',dict(v,forecast=True)).status_code,409)
+        self.assertEqual(self.post('recurring',dict(v,name='Cinema',account_id=2,forecast=True)).status_code,422)
+        self.post('recurring',dict(v,account_id=2)).raise_for_status()
+        d=self.get()
+        self.assertEqual(d['tracking']['annual'],10800)
+        self.assertTrue(d['recurring'][0]['in_bills'])
+        self.assertEqual(len([e for e in d['events'] if e['date']==v['next_due']]),1)
+
+    def test_recurring_all_intervals(self):
+        for cadence in f.CADENCES:
+            dates=[f.occurrence(self.today,cadence,0)]
+            for n in (1,2):
+                dates.append(self.today-timedelta(days=n*{'weekly':7,'biweekly':14,'monthly':30,'quarterly':91,'annual':365}[cadence]))
+            rows=[dict(account_id=1,merchant='Store',amount=-600,posted=d.isoformat()) for d in dates]
+            self.assertEqual(f.recurring_candidates(rows,self.today)[0]['cadence'],cadence)
+
     def test_description_rule_range_account_and_alias(self):
         rule=dict(match_on='description',merchant='Market #',minimum=500,maximum=800,
                   account_id=1,direction='expense',category='Food',alias='Market')

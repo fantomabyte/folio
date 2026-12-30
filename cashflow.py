@@ -43,7 +43,7 @@ def build(c, today):
         for item in plan['items']:
             if item['kind']=='bill':
                 match = next((e for e in pending if anchor<=e['date']<until
-                              and e['amount']==-item['amount']
+                              and e.get('funding',item['account'])==item['account'] and e['amount']==-item['amount']
                               and e['name'].strip().casefold()==item['name'].strip().casefold()),None)
                 when = anchor
                 if match:
@@ -51,7 +51,7 @@ def build(c, today):
                     when = match['date']
                 dates[f"bill-{item['id']}-{item['account']}"] = when
                 occurrence = next((e for e in upcoming if 'account' not in e and anchor<=e['date']<until
-                                   and e['amount']==-item['amount'] and e['name'].strip().casefold()==item['name'].strip().casefold()),None)
+                                   and e.get('funding',item['account'])==item['account'] and e['amount']==-item['amount'] and e['name'].strip().casefold()==item['name'].strip().casefold()),None)
                 if occurrence is not None:
                     occurrence.update(autopay=bool(item['autopay']),account=item['account'])
                 elif item['amount']:
@@ -81,12 +81,11 @@ def build(c, today):
                 add(src,anchor,'To '+names.get(dst,'card'),-n,kind)
             if kind=='Transfer' and status not in ('credit','review'):
                 add(dst,anchor,'From '+names.get(src,'account'),n,kind)
-    if source in names:
-        for e in pending:
-            if e['amount']>0 and e['date']<=start:
-                continue
-            add(source,e['date'],e['name'],e['amount'],'Overdue' if e['date']<start else 'Scheduled')
-    else:
+    for e in pending:
+        if e['amount']>0 and e['date']<=start:
+            continue
+        add(e.get('funding',source),e['date'],e['name'],e['amount'],'Overdue' if e['date']<start else 'Scheduled')
+    if source not in names:
         source = None
         notes.append('Open a paycheck plan covering today to see Safe to Spend and scheduled cash flow.')
     events.sort(key=lambda e:(e['date'],e['amount']>0,e['name']))
@@ -100,7 +99,7 @@ def build(c, today):
             continue
         candidates[i]=[t['id'] for t in posted if t['amount']==e['amount']
             and t['merchant'].strip().casefold()==e['name'].strip().casefold()
-            and e.get('account',t['account_id'])==t['account_id']
+            and e.get('account',e.get('funding',t['account_id']))==t['account_id']
             and abs((date.fromisoformat(t['posted'])-date.fromisoformat(e['date'])).days)<=3]
     from collections import Counter
     counts=Counter(key for matches in candidates.values() for key in matches)

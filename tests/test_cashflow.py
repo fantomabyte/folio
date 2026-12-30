@@ -14,6 +14,12 @@ class CashTests(unittest.TestCase):
         r=self.client.get('/api/cash-flow',params={'as_of':asof})
         r.raise_for_status()
         return r.json()
+    def test_recurring_funding(self):
+        due=(date.fromisoformat(START)+timedelta(days=2)).isoformat()
+        v=dict(name='Yoga',kind='subscription',amount=-3500,account_id=2,next_due=due,cadence='annual',forecast=True)
+        self.client.post('/api/finance/recurring',json=v).raise_for_status()
+        self.assertEqual([(e['account'],e['amount']) for e in self.flow()['events']],[(2,-3500)])
+
     def test_buffer_and_window(self):
         self.assertEqual(self.client.put('/api/cash-flow/minimum/3',json={'cents':20}).status_code,404)
         self.assertEqual(self.client.put('/api/cash-flow/minimum/1',json={'cents':-1}).status_code,422)

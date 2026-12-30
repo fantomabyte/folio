@@ -359,3 +359,40 @@ body.reviewing footer {display:none}
  body.mint main:has(.automations)>header {display:none}
  .automations .ruleTop h2 {font-size:18px}
 }
+
+/* Recurring schedules */
+.renew {display:grid;gap:14px;grid-template-columns:minmax(0,1fr);margin-bottom:16px}
+.renewHead,.renewList,.renewCandidate,.renewDetail {border-radius:21px;padding:16px;background:var(--panel);box-shadow:var(--shadow)}
+.renewHead {background:linear-gradient(125deg,#123c3a,#106a61 73%,#268677);color:white;padding:19px}
+.renewHead .ruleTop button {background:#ddfff3;color:#123c3a;border:0;border-radius:22px;padding:10px 16px}
+.renewHead strong {display:inline-block;font-size:clamp(28px,8vw,38px);letter-spacing:-.04em;margin:6px 0}
+.renewFoot {font-size:13px;line-height:1.5;color:#e1fff6}
+.renewTabs {display:flex;gap:3px;padding:4px;background:var(--selected);border-radius:16px}
+.renewTabs button {min-width:0;flex:1 1 auto;width:auto;font-size:clamp(12px,3.3vw,15px);padding:8px 2px;min-height:42px;border:0;border-radius:13px;color:var(--text);background:transparent}
+.renewTabs button[aria-pressed=true] {background:var(--panel);box-shadow:0 2px 6px #123c3a13;color:var(--accent)}
+.renew h2 {font-size:18px;margin:6px 0 0}
+.renew small {display:block;font-size:13px;font-weight:400;line-height:1.5;color:var(--muted)}
+.renewList {padding:0 14px}
+.renew .renewRow {width:100%;display:flex;align-items:center;gap:9px;color:var(--text);background:none;border:none;border-radius:0;padding:15px 0;white-space:normal;text-align:left;font-size:15px;box-shadow:none}
+.renewRow+.renewRow {border-top:1px solid var(--line)}
+.renewRow>span:nth-child(2) {min-width:0;flex:1;overflow-wrap:anywhere}
+.renewRow .merchant-logo,.renewRow .merchant-initial {display:grid;place-items:center;width:36px;height:36px;flex:none;background:var(--selected);color:var(--accent);border-radius:50%;font-weight:700}
+.renewRow i {font-style:normal;color:var(--muted);font-size:21px}
+.renewPrice {font-weight:650;text-align:right}
+.renewRow small {font-size:12px;margin-top:3px}
+.renewRow em,.renewDetail strong {font-size:12px;display:block;color:var(--accent);font-style:normal;margin-top:5px}
+.renewCandidate .renewRow {padding:0 0 10px}
+.renewCandidate .rulePair {margin-top:12px}
+.renew details>summary,.renewDetail summary {cursor:pointer;color:var(--accent)}
+.renewDetail {background:var(--selected);box-shadow:none;display:grid;gap:6px}
+.renewDetail .ruleTop {font-size:13px;padding:4px}
+.renewDetail strong {font-size:15px}
+.renew details .renewCandidate {margin-top:12px}
+@media(max-width:700px){
+ body.mint main:has(.renew)>header {display:none}
+}
+@media(max-width:360px){
+ .renew .renewRow {gap:6px;font-size:14px}
+ .renewRow .merchant-logo,.renewRow .merchant-initial {width:29px;height:29px}
+ .renewList {padding:0 9px}
+}

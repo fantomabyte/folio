@@ -15,6 +15,9 @@ TRANSFER = ('internal transfer', 'internal transfers', 'credit card payment', 's
 INCLUDED = "t.ignored='' AND lower(trim(t.category)) NOT IN (?,?,?,?,?) AND NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id)"
 CADENCES = ('weekly', 'biweekly', 'monthly', 'quarterly', 'annual')
 SCHEMA = (
+    '''CREATE TABLE IF NOT EXISTS fm_track(plan INTEGER PRIMARY KEY REFERENCES fm_recurring(id) ON DELETE CASCADE,
+       account_id INTEGER REFERENCES accounts(id), merchant TEXT NOT NULL DEFAULT '')''',
+    'CREATE TABLE IF NOT EXISTS fm_dismissed(token TEXT PRIMARY KEY)',
     'CREATE TABLE IF NOT EXISTS fm_budgets(category TEXT PRIMARY KEY, amount INTEGER NOT NULL CHECK(amount>0))',
     '''CREATE TABLE IF NOT EXISTS fm_recurring(id INTEGER PRIMARY KEY, name TEXT NOT NULL,
        amount INTEGER NOT NULL CHECK(amount<>0), next_due TEXT NOT NULL, cadence TEXT NOT NULL,
@@ -139,7 +142,7 @@ def recurring_candidates(rows,as_of):
         kind='income' if positive else ('subscription candidate' if stable and cadence in ('monthly','annual') else 'expense')
         next_due=occurrence(ds[-1],cadence,1)
         out.append(dict(name=rs[-1]['merchant'],account_id=account,amount=estimate,cadence=cadence,kind=kind,stable=stable,count=len(rs),last=ds[-1].isoformat(),next_due=next_due.isoformat()))
-    return sorted(out,key=lambda x:(x['next_due'],x['name']))[:200]
+    return sorted(out,key=lambda x:(x['next_due'],x['name']))
 
 
 def capture(c,as_of=None):
@@ -153,19 +156,30 @@ def capture(c,as_of=None):
     return {'day':as_of.isoformat(),'total':net,'cash':cash}
 
 
+def shared_bill(r,bills):
+    # A matching bill already supplies the calendar and cash-flow event.
+    return r['amount']<0 and any(
+        b['name'].strip().casefold()==r['name'].strip().casefold()
+        and b['cadence']==r['cadence'] and abs(b['amount'])==-r['amount']
+        and b.get('due')==r['next_due'] for b in bills)
+
+
 def upcoming(c,as_of,days):
     end=as_of+timedelta(days=days)
     events=[];overdue=[]
-    for b in dicts(c,'SELECT * FROM bills'):
+    bills=dicts(c,'SELECT * FROM bills')
+    for b in bills:
         anchor=date.fromisoformat(b['due'])
         if anchor<as_of and not b['paid']:
             overdue.append({'name':b['name'],'date':b['due'],'amount':-b['amount'],'source':'bill','forecast':True,'id':b['id']})
         for d in schedule(anchor,b['cadence'],as_of,end,skip_first=bool(b['paid'])):
             events.append({'name':b['name'],'date':d.isoformat(),'amount':-b['amount'],'source':'bill','forecast':True,'id':b['id']})
-    for r in dicts(c,'SELECT * FROM fm_recurring'):
+    for r in dicts(c,TRACKED):
+        if shared_bill(r,bills):
+            continue
         anchor=date.fromisoformat(r['next_due'])
         for d in schedule(anchor,r['cadence'],as_of,end):
-            events.append({'name':r['name'],'date':d.isoformat(),'amount':r['amount'],'source':r['kind'],'forecast':bool(r['forecast']),'id':r['id']})
+            events.append({'name':r['name'],'date':d.isoformat(),'amount':r['amount'],'source':r['kind'],**({'funding':r['account_id']} if r['account_id'] else {}),'forecast':bool(r['forecast']),'id':r['id']})
     return sorted(events,key=lambda e:(e['date'],e['name'])),sorted(overdue,key=lambda e:e['date'])
 
 
@@ -175,6 +189,66 @@ def calendar_month(c,month):
     for b in dicts(c,'SELECT * FROM bills WHERE paid=1 AND due>=? AND due<=?',(start.isoformat(),end.isoformat())):
         events.append({'name':b['name'],'date':b['due'],'amount':-b['amount'],'source':'bill','forecast':False,'id':b['id'],'paid':True})
     return {'month':month,'events':sorted(events,key=lambda e:(e['date'],e['name'],e['source'],e['id']))}
+
+
+TRACKED="""SELECT r.*,p.account_id,coalesce(nullif(p.merchant,''),r.name) merchant
+           FROM fm_recurring r LEFT JOIN fm_track p ON p.plan=r.id"""
+PER_YEAR=dict(weekly=52,biweekly=26,monthly=12,quarterly=4,annual=1)
+
+
+def recurring_overview(c,as_of):
+    history=eligible(c,as_of-timedelta(days=1150),as_of+timedelta(days=1),bank_records=True)
+    by_key=defaultdict(list)
+    for t in history:
+        by_key[(t['account_id'],t['merchant'].strip().casefold(),t['amount']>0)].append(t)
+    ignored={r[0] for r in c.execute('SELECT token FROM fm_dismissed')}
+    plans=dicts(c,TRACKED+' ORDER BY next_due,r.id')
+    bills=dicts(c,'SELECT * FROM bills WHERE cadence IN (?,?,?,?,?)',CADENCES)
+    known=set()
+    for b in bills:
+        known.add((None,b['name'].strip().casefold(),False))
+        b.update(kind='bill',next_due=b['due'],amount=-b['amount'],forecast=True)
+    annual=0
+    for r in plans+bills:
+        key=(r.get('account_id'),r.get('merchant',r['name']).strip().casefold(),r['amount']>0)
+        known.add(key)
+        anchor=date.fromisoformat(r['next_due'])
+        if anchor>=as_of and not r.get('paid'):
+            due=anchor
+        else:
+            dates=schedule(anchor,r['cadence'],as_of,date.max if anchor.year>=9998 else max(as_of,anchor)+timedelta(days=370),bool(r.get('paid')))
+            due=dates[0] if dates else anchor
+        r['upcoming']=due.isoformat()
+        r['annual']=abs(r['amount'])*PER_YEAR[r['cadence']]
+        r['in_bills']=r['kind']!='bill' and shared_bill(r,bills)
+        if r['amount']<0 and not r['in_bills']:
+            annual+=r['annual']
+        matches=by_key.get(key,[])
+        if key[0] is None:
+            groups=[v for k,v in by_key.items() if k[1:]==key[1:]]
+            matches=groups[0] if len(groups)==1 else []
+        if matches:
+            recent=sorted(matches,key=lambda t:(t['posted'],t['id']))[-6:]
+            r['charges']=[dict(day=t['posted'],amount=t['amount']) for t in reversed(recent)]
+            last=recent[-1]
+            expected=occurrence(date.fromisoformat(last['posted']),r['cadence'],1)
+            grace={'weekly':3,'biweekly':5,'monthly':7,'quarterly':10,'annual':15}[r['cadence']]
+            r['inactive']=as_of>expected+timedelta(days=grace)
+            if r['kind']=='subscription' and len(recent)>1 and last['amount']<recent[-2]['amount'] and last['amount']<r['amount']:
+                r['increase']=recent[-2]['amount']-last['amount']
+    suggested=[]
+    hidden=[]
+    for r in recurring_candidates(history,as_of):
+        key=(r['account_id'],r['name'].strip().casefold(),r['amount']>0)
+        if key in known or (None,*key[1:]) in known:
+            continue
+        if r['next_due']<as_of.isoformat():
+            anchor=date.fromisoformat(r['last'])
+            r['next_due']=schedule(anchor,r['cadence'],as_of,as_of+timedelta(days=370))[0].isoformat()
+        r['token']=hashlib.sha256(json.dumps(key).encode()).hexdigest()
+        r['annual']=abs(r['amount'])*PER_YEAR[r['cadence']]
+        (hidden if r['token'] in ignored else suggested).append(r)
+    return plans,suggested,dict(bills=bills,hidden=hidden,annual=annual)
 
 
 def report(c,month,days,as_of=None):
@@ -189,17 +263,14 @@ def report(c,month,days,as_of=None):
     for i in range(-5,1):
         m=shift_month(start,i).isoformat()[:7]
         trend.append({'month':m,**totals([r for r in trend_rows if r['posted'].startswith(m)])})
-    rec=dicts(c,'SELECT * FROM fm_recurring ORDER BY next_due,id')
-    candidates=recurring_candidates(eligible(c,as_of-timedelta(days=800),as_of+timedelta(days=1),bank_records=True),as_of)
-    known={r['name'].strip().casefold() for r in rec}
-    candidates=[r for r in candidates if r['name'].strip().casefold() not in known]
+    rec,candidates,tracking=recurring_overview(c,as_of)
     events,overdue=upcoming(c,as_of,days)
     cash=c.execute("SELECT COALESCE(SUM(balance),0) FROM accounts WHERE kind='cash'").fetchone()[0]
     forecast_events=[e for e in events if e['forecast']]
     income=sum(e['amount'] for e in forecast_events if e['amount']>0)
     expense=sum(-e['amount'] for e in forecast_events if e['amount']<0)
     owed=sum(-e['amount'] for e in overdue)
-    return {'month':month,'as_of':as_of.isoformat(),'days':days,'summary':totals(rows),'previous':previous,'budgets':budgets,'categories':groups,'merchants':spending(rows,'merchant')[:25],'trend':trend,'recurring':rec,'suggestions':candidates,'events':events,'overdue':overdue,'forecast':{'cash':cash,'income':income,'expense':expense,'overdue':owed,'projected':cash+income-expense-owed},'snapshots':dicts(c,'SELECT * FROM fm_net_worth ORDER BY day DESC LIMIT 366')[::-1],'rules':dicts(c,'SELECT * FROM fm_rules ORDER BY id')}
+    return {'month':month,'as_of':as_of.isoformat(),'days':days,'summary':totals(rows),'previous':previous,'budgets':budgets,'categories':groups,'merchants':spending(rows,'merchant')[:25],'trend':trend,'recurring':rec,'tracking':tracking,'suggestions':candidates,'events':events,'overdue':overdue,'forecast':{'cash':cash,'income':income,'expense':expense,'overdue':owed,'projected':cash+income-expense-owed},'snapshots':dicts(c,'SELECT * FROM fm_net_worth ORDER BY day DESC LIMIT 366')[::-1],'rules':dicts(c,'SELECT * FROM fm_rules ORDER BY id')}
 
 
 class Budget(BaseModel):
@@ -207,7 +278,14 @@ class Budget(BaseModel):
     amount:int=Field(ge=1,le=100000000000)
 
 
+class Dismissal(BaseModel):
+    token:str=Field(pattern='^[a-f0-9]{64}$')
+    hidden:bool
+
+
 class Recurring(BaseModel):
+    account_id:int|None=Field(None,gt=0)
+    merchant:str=Field('',max_length=300)
     name:str=Field(min_length=1,max_length=300)
     amount:int=Field(ge=-100000000000,le=100000000000)
     next_due:date
@@ -336,15 +414,41 @@ def install(app,db,init):
         with db() as c:c.execute('DELETE FROM fm_budgets WHERE category=?',(category,))
         return {'ok':True}
 
+    @app.post('/api/finance/recurring-visibility')
+    def recurring_visibility(v:Dismissal):
+        init()
+        with db() as c:
+            c.execute('INSERT OR IGNORE INTO fm_dismissed VALUES(?)' if v.hidden else
+                      'DELETE FROM fm_dismissed WHERE token=?',(v.token,))
+        return {'ok':True}
+
     def put_recurring(v,id=None):
         if not v.name.strip() or not v.amount or (v.amount>0)!=(v.kind=='income') or not 1901<=v.next_due.year<=9998:
             raise HTTPException(422,'Invalid recurring payment amount, type or date')
         init()
         args=(v.name.strip(),v.amount,v.next_due.isoformat(),v.cadence,v.kind,v.forecast)
         with db() as c:
-            if id is None:return {'id':c.execute('INSERT INTO fm_recurring(name,amount,next_due,cadence,kind,forecast) VALUES(?,?,?,?,?,?)',args).lastrowid}
-            if not c.execute('UPDATE fm_recurring SET name=?,amount=?,next_due=?,cadence=?,kind=?,forecast=? WHERE id=?',(*args,id)).rowcount:raise HTTPException(404,'Recurring plan not found')
-        return {'ok':True}
+            c.execute('BEGIN IMMEDIATE')
+            merchant=v.merchant.strip() or v.name.strip()
+            if v.account_id:
+                account=c.execute('SELECT kind FROM accounts WHERE id=?',(v.account_id,)).fetchone()
+                if not account or (v.forecast and account[0]!='cash'):
+                    raise HTTPException(422,'Only cash accounts can fund a forecast directly.')
+            if c.execute('''SELECT 1 FROM fm_recurring r LEFT JOIN fm_track p ON p.plan=r.id
+                    WHERE r.id<>? AND coalesce(p.account_id,0)=? AND lower(trim(r.name))=lower(?)
+                    AND r.cadence=? AND r.amount=? AND r.next_due=?''',
+                    (id or 0,v.account_id or 0,v.name.strip(),v.cadence,v.amount,v.next_due.isoformat())).fetchone():
+                raise HTTPException(409,'This schedule already exists. Edit it instead.')
+            if v.forecast and v.amount<0 and c.execute(
+                    'SELECT 1 FROM bills WHERE lower(trim(name)) IN (lower(?),lower(?)) AND cadence=?',
+                    (v.name.strip(),merchant,v.cadence)).fetchone():
+                raise HTTPException(409,'Already in the bill calendar. Turn off forecast inclusion here.')
+            if id is None:
+                id=c.execute('INSERT INTO fm_recurring(name,amount,next_due,cadence,kind,forecast) VALUES(?,?,?,?,?,?)',args).lastrowid
+            elif not c.execute('UPDATE fm_recurring SET name=?,amount=?,next_due=?,cadence=?,kind=?,forecast=? WHERE id=?',(*args,id)).rowcount:
+                raise HTTPException(404,'Recurring plan not found')
+            c.execute('INSERT OR REPLACE INTO fm_track(plan,account_id,merchant) VALUES(?,?,?)',(id,v.account_id,merchant))
+        return {'id':id,'ok':True}
 
     @app.post('/api/finance/recurring')
     def new_recurring(v:Recurring):return put_recurring(v)
