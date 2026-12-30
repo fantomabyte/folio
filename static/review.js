@@ -15,7 +15,7 @@ const Review=(()=>{
       el.classList.remove('dragging','approve','skip');
     };
     el.onpointerdown=e=>{
-      if(!e.isPrimary||e.button!==0||e.target.closest('button')||el.closest('[aria-busy=true]'))return;
+      if(!e.isPrimary||e.button!==0||e.target.closest('button,select,.review-picker')||el.closest('[aria-busy=true]'))return;
       start=[e.clientX,e.clientY];
       el.setPointerCapture(e.pointerId);
     };
@@ -62,7 +62,7 @@ const Review=(()=>{
       room.setAttribute('aria-busy',String(value));
       undo.disabled=value||!s.history.length;
       exit.disabled=value;
-      stage.querySelectorAll('button').forEach(b=>b.disabled=value);
+      stage.querySelectorAll('button,select').forEach(b=>b.disabled=value);
     }
     function failed(e){
       if(!active())return;
@@ -97,7 +97,15 @@ const Review=(()=>{
           <div class="review-core">${merchantBadge(t.merchant)}
             <h2>${esc(t.merchant)}</h2>
             <strong>${t.amount>0?'+':''}${money(t.amount)}</strong>
-            <button id="reviewCategory">${FolioPolish.categoryIcon(parts[0].category)} ${esc(category)} ⌄</button>
+            ${t.splits.length
+              ? `<button id="reviewCategory" title="${esc(category)}">Edit split · ${parts.length} allocations</button>`
+              : `<div class="review-picker">
+                  <span aria-hidden="true">${FolioPolish.categoryIcon(category)} <b>${esc(category)}</b> ⌄</span>
+                  <select id="reviewCategory" aria-label="Transaction category">
+                    ${[...new Set([...state.labels.categories,t.category])].sort().map(name=>
+                      `<option ${name===t.category?'selected':''} value="${esc(name)}">${esc(name)}</option>`).join('')}
+                  </select>
+                </div>`}
           </div>
           <div class="review-meta">${esc(t.account_name)}${t.card_suffix?' •'+esc(t.card_suffix):''}
           ${t.posted!==t.reporting_date?'<small>Posted '+overviewDate(t.posted)+'</small>':''}</div>
@@ -122,7 +130,18 @@ const Review=(()=>{
           await show();
         }catch(e){failed(e)}
       }
-      $('reviewCategory').onclick=()=>quickLabel(t,'category');
+      const picker=$('reviewCategory');
+      if(t.splits.length)picker.onclick=()=>splitEditor(t);
+      else picker.onchange=async()=>{
+        if(busy||!active()||picker.value===t.category)return;
+        lock(true);
+        try{
+          await api('transactions/'+t.id+'/quick-label','PATCH',
+            {field:'category',expected:t.category,value:picker.value});
+          // Reload the card version and totals before allowing approval.
+          if(active())await refresh();
+        }catch(e){failed(e)}
+      };
       $('review-edit').onclick=()=>txEditor(t);
       $('review-skip').onclick=()=>choose('skip');
       $('review-approve').onclick=()=>choose('approve');

@@ -279,3 +279,47 @@ body.reviewing main {overflow-x:clip}
 .review-card.approve:after,.review-card.skip:after {place-content:start;padding:46px 22px;font-size:24px;text-align:left;white-space:pre-line;content:"✓\A Mark as\A reviewed"}
 .review-card.skip:after {justify-content:end;text-align:right;content:"↶\A Skip\A for now"}
 body.reviewing footer {display:none}
+
+/* One native picker fills the category pill, including its icon and chevron. */
+.review-picker {position:relative;max-width:100%;min-width:0}
+.review-picker>span {display:flex;align-items:center;justify-content:center;gap:6px;padding:0 14px;min-height:44px;border:1px solid currentColor;border-radius:24px;background:var(--panel);font-size:15px}
+.review-picker b {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.review-picker svg {flex:none}
+.review-picker:focus-within {outline:2px solid var(--focus);outline-offset:2px;border-radius:24px}
+.review-picker select#reviewCategory {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+.review-core {grid-template-columns:minmax(0,1fr)}
+
+@media screen and (max-width:700px){
+ body.reviewing {height:100dvh;display:block;padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+ body.reviewing main {height:100%;display:flex;flex-direction:column;padding-block:4px 6px}
+ body.reviewing #content {flex:1;min-height:0;container-type:size}
+ #reviewRoom {height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+ #reviewStage {display:grid;grid-template-rows:minmax(0,1fr) auto;gap:16px;margin:10px 4px 0;min-width:0}
+ .review-deck {min-height:0;min-width:0}
+ .review-card {height:100%;min-height:0;gap:5px;padding:clamp(6px,2cqh,16px);border-width:5px}
+ .review-core {gap:clamp(4px,1.4cqh,10px)}
+ .review-actions {width:100%;margin:0 auto}
+ #reviewRoom .review-actions button {padding:3px 6px;gap:3px;font-size:13px}
+ .review-actions span {width:clamp(44px,8cqh,54px);height:clamp(44px,8cqh,54px)}
+ .review-card p {padding:8px;line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+ #reviewRoom h2,.review-meta {max-width:100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+ .review-meta {line-height:1.25}
+ .review-finish {align-self:center}
+ @container (max-height:550px){
+  #reviewRoom h2 {font-size:18px;line-height:1.12}
+  .review-core .merchant-initial,.review-core .merchant-logo {width:30px;height:30px}
+  .review-card p {font-size:13px;-webkit-line-clamp:2;padding:6px}
+  .review-core strong {font-size:24px;line-height:1.1}
+  .review-card time {font-size:11px}
+  .review-meta {font-size:13px}
+ }
+ @container (max-height:460px){
+  .review-core .merchant-initial,.review-core .merchant-logo {display:none}
+  #reviewRoom h2 {-webkit-line-clamp:1}
+  .review-card {gap:3px;padding:6px}
+  .review-core {gap:4px}
+  #reviewStage {margin-top:4px;gap:12px}
+  .review-actions span {height:36px;width:36px}
+  .review-card p {font-size:12px}
+ }
+}
