@@ -35,7 +35,7 @@ async function refresh(signal){
     api('plaid/status','GET',undefined,signal)
   ]);
   if(signal?.aborted)return;
-  state={...workspace,plaid};render()}
+  state={...workspace,plaid};render();Notifications.reload()}
 function navigate(p,push=true){if(!routes[p])return;overviewSerial++;page=p;if(push&&(location.pathname!==routes[p]||location.hash==='#review'))history.pushState({folioPage:true},'',routes[p]);notice('');render();if(standalone&&push)window.scrollTo(0,0)}
 function readDrillFilters(search=location.search){const params=new URLSearchParams(search);if(!params.has('category')&&!params.has('start')&&!params.has('end')&&!params.has('spending'))return;txCategory=params.get('category')||'';txStart=params.get('start')||'';txEnd=params.get('end')||'';txSpending=params.get('spending')==='true';txExcluded=txSpending?'':'all';txAccount='';txQuery='';txTransfers=false;txPage=1;}
 window.addEventListener('popstate',()=>{if(pageFromPath()==='Transactions')readDrillFilters();navigate(pageFromPath(),false)});
@@ -590,6 +590,7 @@ async function healthAttach(){
   }catch(e){el.textContent=e.message}
 }
 FolioPrivacy.attach(()=>{
+  Notifications.reload();
   if(FolioPrivacy.active()&&document.querySelector('.merchantSheet,.ruleForm'))$('modal').close();
   if($('reviewRoom'))Review.attach();
   if($('spendPlot'))$('spendPlot').innerHTML=homeSpend();

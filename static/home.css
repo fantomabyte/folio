@@ -396,3 +396,52 @@ body.reviewing footer {display:none}
  .renewRow .merchant-logo,.renewRow .merchant-initial {width:29px;height:29px}
  .renewList {padding:0 9px}
 }
+
+/* Local notification center */
+body aside #alertBell {display:flex;align-items:center;justify-content:center;gap:6px;position:relative;background:none;color:inherit;border:0;margin:0}
+body aside #alertBell::before {display:none}
+#alertBell svg {flex:none}
+#alertBell b {background:#92efcf;color:#123c3a;border-radius:20px;font-size:11px;line-height:17px;min-width:17px;padding:0 3px}
+.compact #alertBell span {display:none}
+body #inbox {border:none;width:min(100%,460px);max-width:100%;padding:0 16px 22px;max-height:90dvh;background:var(--bg);color:var(--text);overscroll-behavior:contain;border-radius:24px;box-sizing:border-box}
+#inbox::backdrop {background:#061d1c80}
+#inbox button {width:auto;min-height:42px}
+#inbox button[data-act]:not([data-act=tab]) {background:none;border:none;color:inherit;padding:0 6px}
+#inbox .inboxHead,.inboxTools,.alertRow,#alertPrefs .alertGroup label {display:flex;align-items:center;justify-content:space-between;gap:8px}
+#inbox .inboxHead {position:sticky;top:0;z-index:2;background:#123c3a;color:white;margin:0 -16px;padding:8px 12px}
+#inbox .inboxHead h2 {margin:0;font-size:19px;font-weight:650}
+#inbox .inboxHead button {width:44px;font-size:28px;display:grid;place-items:center}
+#inbox .inboxTools {margin:9px 2px;font-size:15px}
+#inbox .inboxTools button[data-act] {color:var(--accent);font-size:14px}
+#inbox h3 {margin:22px 4px 10px;font-size:13px;text-transform:uppercase;letter-spacing:.08em}
+.alertGroup {background:var(--panel);border-radius:20px;box-shadow:var(--shadow);padding:0 6px}
+.alertRow+.alertRow,#alertPrefs .alertGroup label+label {border-top:1px solid var(--line)}
+#inbox .alertRow button[data-act=open] {text-align:left;display:flex;flex:1;align-items:center;gap:11px;min-width:0;padding:17px 0 17px 7px;white-space:normal;font-size:15px;line-height:1.35;font-weight:400;overflow-wrap:anywhere}
+#inbox .alertRow button:not([data-act=open]) {width:38px;font-size:22px;color:var(--muted);flex:none}
+.alertIcon {width:36px;height:36px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--selected);color:var(--accent);position:relative}
+.alertIcon svg {width:20px}
+.mint .alertIcon:is(.balance,.connection,.duplicate) {background:#ffeed6;color:#894600}
+.mint .alertIcon:is(.budget,.price) {background:#e7eefc;color:#425e8f}
+.alertRow.new .alertIcon:after {content:"";position:absolute;right:-2px;top:0;background:var(--accent);border:2px solid var(--panel);width:10px;height:10px;border-radius:50%}
+.alertRow:not(.new) strong {font-weight:500}
+#inbox small {display:block;margin-top:4px;color:var(--muted);font-size:13px;line-height:1.45}
+#alertPrefs .alertGroup label {padding:9px;justify-content:flex-start;font-size:14px;margin:0;color:var(--text)}
+#alertPrefs input[type=checkbox] {appearance:none;flex:none;width:42px;height:24px;min-height:0;margin:0 0 0 auto;border-radius:15px;padding:0;border:0;background:var(--muted);cursor:pointer}
+#alertPrefs input:checked {background:var(--accent)}
+#alertPrefs input:before {content:"";display:block;background:white;width:18px;height:18px;border-radius:50%;margin:3px}
+#alertPrefs input:checked:before {transform:translateX(18px)}
+#alertPrefs>label {display:flex;align-items:center;justify-content:space-between;gap:5px;margin:10px 0;font-size:14px}
+#alertPrefs select {width:auto;max-width:54%;font-size:15px}
+#inbox #alertPrefs button {width:100%;margin-top:14px}
+#alertError:not(:empty) {color:var(--danger);padding:12px}
+@media(max-width:700px){
+ #alertBell span {display:none}
+ #alertBell b {position:absolute;right:-1px;top:0}
+ body aside .phone-date strong {left:calc(50% - 20px);font-size:clamp(14px,4.4vw,18px)}
+ body aside:has(#lockNow[hidden]) .phone-date strong {left:50%}
+ body #inbox {margin:0;height:100dvh;max-height:100dvh;border-radius:0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+ #inbox .inboxHead {padding-top:calc(8px + env(safe-area-inset-top))}
+}
+@media(max-width:355px){
+ body aside .phone-date button,body aside .privacy-control button {width:35px}
+}

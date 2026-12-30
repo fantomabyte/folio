@@ -22,6 +22,31 @@ class FinanceTests(unittest.TestCase):
         r=self.client.get('/api/finance',params={'month':self.month});self.assertEqual(r.status_code,200);return r.json()
 
     def post(self,path,body):return self.client.post('/api/finance/'+path,json=body)
+    def test_alerts(self):
+        def inbox():
+            return self.client.get('/api/alerts',params={'as_of':self.today.isoformat()}).json()['items']
+        self.assertEqual(inbox(),[])
+        self.post('recurring',dict(name='Video',amount=-1000,account_id=1,cadence='monthly',kind='subscription',next_due=self.today.isoformat())).raise_for_status()
+        with m.db() as c:
+            c.execute("INSERT INTO plaid_items(item_id,institution,token) VALUES('abc','Bank',?)",(b'test',))
+            c.execute("INSERT INTO plaid_sync_status VALUES('abc',CURRENT_TIMESTAMP,'ITEM_LOGIN_REQUIRED')")
+            c.execute('INSERT INTO cash_minimum VALUES(1,120000)')
+            self.tx(c,'Town Payroll',20000,'Income')
+            for _ in range(2):
+                self.tx(c,'Shop',-4100,'Shopping')
+            c.execute("INSERT INTO fm_budgets VALUES('Shopping',10000)")
+            c.execute("INSERT INTO bills(name,due,amount,cadence) VALUES('Water',?,2500,'monthly')",((self.today+timedelta(days=1)).isoformat(),))
+            self.tx(c,'Video',-1000,posted=self.today-timedelta(days=30))
+            self.tx(c,'Video',-1200)
+        self.assertEqual({a['kind'] for a in inbox()},set('bill paycheck duplicate price budget connection balance'.split()))
+        key=inbox()[0]['key']
+        for action,status in [('read','read'),('dismiss','dismiss'),('read','dismiss'),('restore','new')]:
+            self.client.post('/api/alerts/state',json=dict(action=action,keys=[key])).raise_for_status()
+            self.assertEqual(inbox()[0]['status'],status)
+        self.client.put('/api/alerts/settings',json={'threshold':90,'muted':['connection']}).raise_for_status()
+        self.assertFalse({'budget','connection'} & {a['kind'] for a in inbox()})
+        self.assertEqual(self.client.put('/api/alerts/settings',json={'lead':-1}).status_code,422)
+
 
     def test_recurring_suggestion_lifecycle(self):
         with m.db() as c:
