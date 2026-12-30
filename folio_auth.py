@@ -23,7 +23,7 @@ public = {'/apple-touch-icon.png','/apple-touch-icon-precomposed.png',
           '/static/unlock.js','/static/unlock.css','/static/folio.svg',
           '/static/folio-touch.png','/static/folio.webmanifest'}
 pages = {'/','/Overview/','/Transactions/','/Accounts/','/Bills/','/Budgets/',
-         '/Recurring/','/Reports/','/Rules/','/Planning/','/Payments/','/Settings/'}
+         '/Recurring/','/Insights/','/Reports/','/Rules/','/Planning/','/Payments/','/Settings/'}
 
 
 def ensure(c):

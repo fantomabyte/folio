@@ -22,6 +22,34 @@ class FinanceTests(unittest.TestCase):
         r=self.client.get('/api/finance',params={'month':self.month});self.assertEqual(r.status_code,200);return r.json()
 
     def post(self,path,body):return self.client.post('/api/finance/'+path,json=body)
+    def test_insight_periods(self):
+        with m.db() as c:
+            for day,amount in [('2024-01-12',-500),('2024-01-29',-800),('2024-02-12',-600)]:
+                self.tx(c,'Gym',amount,'Fitness',posted=date.fromisoformat(day))
+            self.tx(c,'Move',-200,'Internal Transfer',posted=date(2024,2,12))
+        d=self.client.get('/api/insights?day=2024-02-12&span=3').json()
+        self.assertEqual(d['previous']['expense'],500)
+        self.assertEqual(d['current']['expense'],600)
+        self.assertEqual([r['amount'] for r in d['trend']],[0,1300,600])
+        self.assertEqual(self.client.get('/api/insights?day=2024-02-29').json()['previous']['expense'],1300)
+
+    def test_insight_trackers(self):
+        url='/api/insights/tracker'
+        v=dict(kind='Debt',name='Car',target=20000,balance=12000,apr=0,monthly=1000,extra=1000)
+        self.client.post(url,json=v).raise_for_status()
+        def read():
+            return self.client.get('/api/insights?day=2026-12-30').json()['trackers']
+        t=read()[0]
+        self.assertEqual((t['base']['months'],t['plan']['months']),(12,6))
+        v.update(kind='Savings',target=20500)
+        self.client.post(url+'?item='+str(t['id']),json=v).raise_for_status()
+        self.assertEqual(read()[0]['months'],9)
+        self.client.delete(url+'/'+str(t['id']),headers={'Content-Type':'application/json'}).raise_for_status()
+        self.assertFalse(read())
+        import insights
+        self.assertIsNone(insights.payoff(100000,1200,1000))
+        self.assertEqual(insights.payoff(100000,1200,101000)['interest'],1000)
+
     def test_alerts(self):
         def inbox():
             return self.client.get('/api/alerts',params={'as_of':self.today.isoformat()}).json()['items']

@@ -445,3 +445,16 @@ body #inbox {border:none;width:min(100%,460px);max-width:100%;padding:0 16px 22p
 @media(max-width:355px){
  body aside .phone-date button,body aside .privacy-control button {width:35px}
 }
+
+#insPage {min-width:0;grid-template-columns:minmax(0,1fr)}
+#insPage .panel {min-width:0;overflow-wrap:anywhere}
+#insPage progress {display:block;width:100%;accent-color:var(--accent);margin:16px 0}
+#insPage .line strong {text-align:right}
+.insChoices {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.insChoices label,.insChoices select {min-width:0;width:100%}
+.insBars {display:flex;overflow-x:auto;gap:6px;margin:16px 0 8px}
+.insBars a {flex:1 0 calc((100% - 18px) / 4);display:flex;height:155px;align-items:center;justify-content:flex-end;flex-direction:column;font-size:11px;gap:6px;color:var(--text);text-decoration:none}
+.insBars i {width:62%;border-radius:8px 8px 2px 2px;background:linear-gradient(#55d9ba,#14695f)}
+.insBars a:hover i {background:var(--accent)}
+.insNote {padding:13px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.45}
+.insNote:last-child {border:0}

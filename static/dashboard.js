@@ -1,6 +1,6 @@
 'use strict';
 const Dashboard=(()=>{
-  const titles={balances:'Account balances',plan:'Paycheck plan',review:'Needs review',safe:'Safe to Spend',watch:'Watchlist',due:'Upcoming bills & payments',recent:'Recent transactions',flow:'Cash flow forecast',pie:'Spending by category',calendar:'Recurring transactions',worth:'Net worth history'};
+  const titles={balances:'Account balances',plan:'Paycheck plan',review:'Needs review',safe:'Safe to Spend',insights:'Spending insights',watch:'Watchlist',due:'Upcoming bills & payments',recent:'Recent transactions',flow:'Cash flow forecast',pie:'Spending by category',calendar:'Recurring transactions',worth:'Net worth history'};
   const layoutKey=()=>phoneLayout.matches?'phone':'desktop';
   const key=k=>'folio.dashboard.'+(state.live?'live':state.sandbox?'sandbox':state.demo?'demo':'local')+'.'+k;
   function read(k,fallback){
@@ -56,6 +56,7 @@ const Dashboard=(()=>{
   function html(){
     return '<div id="homeGrid">'+WorkspaceUI.dashboard()+
       '<div id="flowHome"><div class="panel" data-widget="safe">Loading cash flow…</div></div>'+
+      '<section class="panel" data-widget="insights">'+heading('Spending insights','openInsights','View all')+'<div id="insBrief"></div></section>'+
       '<section class="panel" data-widget="watch">'+heading('My watchlist','editPins','Edit')+'<small>This month · compared with last month to date</small><div id="pins"></div><div id="pinDetail" hidden tabindex="-1"></div></section>'+
       '<section class="panel" data-widget="due">'+heading('Upcoming bills & payments','dueCalendar','Calendar')+'<div id="dueList">Loading bills…</div></section>'+recent();
   }

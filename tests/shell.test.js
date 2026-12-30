@@ -8,7 +8,7 @@ const routes = vm.runInNewContext(source.match(/const routes=([^;]+);/)[1].repla
 test('each original destination is reachable exactly once',()=>{
   const pages = Array.from(groups).flatMap(([root,,, ...children])=>[root,...children]);
   assert.equal(groups.length,7);
-  assert.equal(pages.length,11);
+  assert.equal(pages.length,12);
   assert.deepEqual(pages.sort(),Object.keys(routes).sort());
 });
 test('section labels and inline icon paths are present',()=>{

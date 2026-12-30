@@ -4,10 +4,10 @@ let state={accounts:[],transactions:[],bills:[],audit:[],plaid:{items:[]}},page=
 let overviewPeriod='current_month', overviewSerial=0;
 const overviewPeriods=[['current_month','Current Month'],['last_month','Last Month'],['last_3_months','Last 3 Months'],['last_6_months','Last 6 Months'],['current_year','Current Year'],['last_year','Previous Year']];
 let txRows=[], txPage=1, txSize=25, txQuery='', txCategory='', txExcluded='all', txAccount='', txSort='date', txDirection='desc', txTransfers=false, txStart='', txEnd='', txSpending=false, requestSerial=0, searchTimer;
-const routes={'Overview':'/Overview/','Transactions':'/Transactions/','Accounts':'/Accounts/','Bills':'/Bills/','Budgets':'/Budgets/','Planning':'/Planning/','Payments':'/Payments/','Recurring':'/Recurring/','Reports':'/Reports/','Rules':'/Rules/','Data & settings':'/Settings/'};
+const routes={'Overview':'/Overview/','Transactions':'/Transactions/','Accounts':'/Accounts/','Bills':'/Bills/','Budgets':'/Budgets/','Planning':'/Planning/','Payments':'/Payments/','Recurring':'/Recurring/','Insights':'/Insights/','Reports':'/Reports/','Rules':'/Rules/','Data & settings':'/Settings/'};
 const dateDisplay=v=>/^\d{4}-\d{2}-\d{2}/.test(v||'')?`${v.slice(5,7)}-${v.slice(8,10)}-${v.slice(0,4)}${v.slice(10)}`:String(v||'');
 const pageFromPath=()=>Object.keys(routes).find(k=>routes[k].toLowerCase()===location.pathname.toLowerCase())||'Overview';
-const pages={'Overview':['◈','A clear picture of your money.'],'Transactions':['⇄','Review and organize your financial activity.'],'Accounts':['▤','Manage balances, accounts, assets and liabilities.'],'Bills':['▦','Track upcoming obligations and payments.'],'Budgets':['◉','Plan monthly category spending.'],'Planning':['▣','Reconcile paychecks, funding accounts and card payments.'],'Payments':['⇥','Confirm bills and track manual transfers and payments.'],'Recurring':['↻','Review subscriptions and recurring activity.'],'Reports':['▥','Understand spending, cash flow and net worth.'],'Rules':['≡','Automate future transaction organization.'],'Data & settings':['⚙','Import, export and review changes.']};
+const pages={'Overview':['◈','A clear picture of your money.'],'Transactions':['⇄','Review and organize your financial activity.'],'Accounts':['▤','Manage balances, accounts, assets and liabilities.'],'Bills':['▦','Track upcoming obligations and payments.'],'Budgets':['◉','Plan monthly category spending.'],'Planning':['▣','Reconcile paychecks, funding accounts and card payments.'],'Payments':['⇥','Confirm bills and track manual transfers and payments.'],'Recurring':['↻','Review subscriptions and recurring activity.'],'Insights':['▥','Spending trends, savings and debt payoff.'],'Reports':['▥','Understand spending, cash flow and net worth.'],'Rules':['≡','Automate future transaction organization.'],'Data & settings':['⚙','Import, export and review changes.']};
 async function api(path,method='GET',data,signal){if(FolioPrivacy.active()&&method!=='GET')throw Error('Turn off Scramble before changing data.');const r=await fetch('/api/'+path,{method,signal,headers:method==='GET'?{}:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(data??{})});if(r.status===401&&window.FolioSession)window.FolioSession.expire();if(!r.ok){let d=await r.json().catch(()=>({detail:r.statusText}));throw Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail));}return r.json()}
 let syncTimeout;
 function notice(s){
@@ -329,7 +329,7 @@ const shellGroups = [
   ['Accounts', 'Accounts', 'M2 9l10-6 10 6H2zm3 4v5m7-5v5m7-5v5M2 21h20'],
   ['Planning', 'Planning', 'M3 5h18v16H3zM7 3v5M17 3v5M3 11h18M8 16h3', 'Budgets'],
   ['Bills', 'Bills & Payments', 'M5 3h14v18l-4-2-3 2-3-2-4 2zM9 8h6M9 12h6', 'Recurring', 'Payments'],
-  ['Reports', 'Reports', 'M4 20V10m8 10V4m8 16v-6'],
+  ['Insights', 'Insights', 'M4 20V10m8 10V4m8 16v-6','Reports'],
   ['Data & settings', 'Settings', 'M3 7h5m4 0h9M3 17h9m4 0h5M8 5h4v4H8zM12 15h4v4h-4z']
 ];
 function renderShell() {
@@ -380,12 +380,12 @@ function render(){
  document.body.classList.toggle('reviewing',reviewing);
  document.body.classList.toggle('folio-home',page==='Overview'&&!reviewing);
  document.body.classList.toggle('mint',homeMint&&document.documentElement.dataset.theme!=='contrast');
- $('mode').textContent=state.live?'Plaid Live':state.sandbox?'Plaid Sandbox':state.demo?'Demo Data':'Local Data';renderShell();$('heading').textContent=page;$('subtitle').textContent=pages[page][1];$('primary').disabled=page==='Overview'&&(!state.plaid.configured||!state.plaid.items?.length||syncBusy);$('primary').textContent=page==='Overview'?'Sync Accounts':page==='Accounts'?'+ Add account':page==='Bills'?'+ Add bill':'+ Add transaction';FolioPolish.syncAge($('lastSync'),page,state.plaid,()=>api('plaid/status'));$('primary').hidden=page==='Data & settings'||page==='Planning'||page==='Payments'||fmPages.includes(page);// Preserve the existing action, click binding and live sync timer across renders.
+ $('mode').textContent=state.live?'Plaid Live':state.sandbox?'Plaid Sandbox':state.demo?'Demo Data':'Local Data';renderShell();$('heading').textContent=page;$('subtitle').textContent=pages[page][1];$('primary').disabled=page==='Overview'&&(!state.plaid.configured||!state.plaid.items?.length||syncBusy);$('primary').textContent=page==='Overview'?'Sync Accounts':page==='Accounts'?'+ Add account':page==='Bills'?'+ Add bill':'+ Add transaction';FolioPolish.syncAge($('lastSync'),page,state.plaid,()=>api('plaid/status'));$('primary').hidden=page==='Data & settings'||page==='Planning'||page==='Payments'||page==='Insights'||fmPages.includes(page);// Preserve the existing action, click binding and live sync timer across renders.
 const actions=document.querySelector('.header-actions');
-$('content').innerHTML=reviewing?'<section id="reviewRoom" aria-label="Review transactions"></section>':({'Overview':overview,'Transactions':transactions,'Accounts':accounts,'Bills':bills,'Budgets':fmShell,'Planning':FolioPlanning.shell,'Payments':FolioBills.shell,'Recurring':()=>fmShell()+FolioCalendar.shell('Recurring calendar'),'Reports':fmShell,'Rules':fmShell,'Data & settings':settings}[page])();
+$('content').innerHTML=reviewing?'<section id="reviewRoom" aria-label="Review transactions"></section>':({'Overview':overview,'Transactions':transactions,'Accounts':accounts,'Bills':bills,'Budgets':fmShell,'Planning':FolioPlanning.shell,'Payments':FolioBills.shell,'Recurring':()=>fmShell()+FolioCalendar.shell('Recurring calendar'),'Insights':Insights.shell,'Reports':fmShell,'Rules':fmShell,'Data & settings':settings}[page])();
 const destination=$('balanceSync')||document.querySelector('main > header');
 if(actions.parentElement!==destination)destination.append(actions);
-Review.attach();WorkspaceUI.attach();Dashboard.attach();bindHome();bindMetrics();CashFlow.attach();FolioPie.attach($('content'));FolioThemes.attach();
+Review.attach();WorkspaceUI.attach();Dashboard.attach();Insights.attach();bindHome();bindMetrics();CashFlow.attach();FolioPie.attach($('content'));FolioThemes.attach();
 const themeChoice=$('themePreference');
 if(themeChoice){
  themeChoice.add(new Option('Folio Mint','mint'),0);
@@ -597,7 +597,7 @@ FolioPrivacy.attach(()=>{
   if($('homeWorthPlot'))$('homeWorthPlot').replaceChildren();
   if(!FolioPrivacy.active()&&$('homeTrack'))WorkspaceUI.attach();
 
-  Dashboard.watch();CashFlow.attach();
+  Dashboard.watch();Insights.attach();CashFlow.attach();
   if(FolioPrivacy.active())$('metricDetails')?.dispatchEvent(new Event('dismiss'));
   const pie=document.querySelector('.spending-pie');
   if(pie&&state.summary){const {categories,start,end}=state.summary;pie.outerHTML=spendingPie(categories,start,end);FolioPie.attach($('content'));}
