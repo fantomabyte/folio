@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 cd "$HOME/Projects/folio"
-release_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)\.[0-9]+)?$'
+release_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$'
 [[ $# == 2 && $1 =~ $release_pattern && $2 =~ $release_pattern ]] || { echo 'Usage: bash pi-upgrade-release.sh OLD_TAG NEW_TAG'; exit 1; }
 branch=main
 if [[ $2 == *-* ]]; then branch="redesign/$2"; fi
@@ -102,6 +102,17 @@ if os.path.isfile('bill_intelligence.py'):
     req=urllib.request.Request('http://127.0.0.1:8768/api/bill-intelligence',headers={'Authorization':'Basic '+base64.b64encode(('folio:'+os.environ['FOLIO_LOCAL_PASSWORD']).encode()).decode()})
     with urllib.request.urlopen(req,timeout=8) as r: bills=json.load(r)
     assert all(k in bills for k in ('configured','evidence','payments','enabled'))
+# Verify the RC's read-only reporting endpoints before accepting the release.
+from datetime import date
+day=date.today().isoformat()
+for module,path,keys in (
+    ('insights.py','/api/insights?day='+day,('current','previous','trend','trackers')),
+    ('alerts.py','/api/alerts?as_of='+day,('settings','items')),
+):
+    if os.path.isfile(module):
+        req=urllib.request.Request('http://127.0.0.1:8768'+path,headers={'Authorization':'Basic '+base64.b64encode(('folio:'+os.environ['FOLIO_LOCAL_PASSWORD']).encode()).decode()})
+        with urllib.request.urlopen(req,timeout=8) as r: result=json.load(r)
+        assert all(k in result for k in keys)
 print('Authenticated financial management health check passed.')
 PY
     then break; fi

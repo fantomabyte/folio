@@ -74,13 +74,25 @@ def report(c, day, span, category):
         return any(p['merchant'].strip().casefold()==r['merchant'].strip().casefold()
                    and p['account_id'] in (None,r['account_id']) for p in plans)
     expenses = sorted((r for r in current if r['amount']<0),key=lambda r:r['amount'])
+    # Each split part contributes to category totals, but the largest-expense
+    # list ranks actual purchases by their included amount, once per bank ID.
+    purchases = {}
+    for r in expenses:
+        if r['id'] not in purchases:
+            purchases[r['id']] = dict(r)
+        else:
+            item = purchases[r['id']]
+            item['amount'] += r['amount']
+            if item['category'] != r['category']:
+                item['category'] = 'Split'
+    largest = sorted(purchases.values(), key=lambda r: (r['amount'], r['id']))[:3]
     snapshots = list(c.execute('SELECT day,total FROM fm_net_worth WHERE day BETWEEN ? AND ? ORDER BY day',
                                ((first-timedelta(days=1)).isoformat(),day.isoformat())))
     worth = None
     if len(snapshots)>1:
         worth = dict(start=snapshots[0][0],end=snapshots[-1][0],change=snapshots[-1][1]-snapshots[0][1])
     return dict(current=f.totals(current),previous=f.totals(previous),prior=prior,until=cutoff-timedelta(days=1),
-                changes=changes,trend=trend,categories=sorted(groups(rows)),top=expenses[:3],worth=worth,
+                changes=changes,trend=trend,categories=sorted(groups(rows)),top=largest,worth=worth,
                 subscriptions=sum(-r['amount'] for r in expenses if subscription(r)),
                 merchants=f.spending(current,'merchant')[:1],trackers=trackers(c))
 

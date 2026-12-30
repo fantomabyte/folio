@@ -33,6 +33,23 @@ class FinanceTests(unittest.TestCase):
         self.assertEqual([r['amount'] for r in d['trend']],[0,1300,600])
         self.assertEqual(self.client.get('/api/insights?day=2024-02-29').json()['previous']['expense'],1300)
 
+    def test_insight_largest_expenses_group_included_split_parts(self):
+        day=date(2026,12,15)
+        with m.db() as c:
+            tx=self.tx(c,'Split purchase',-16000,posted=day)
+            second=self.tx(c,'Other purchase',-9000,'Shopping',posted=day)
+            self.tx(c,'Excluded purchase',-20000,ignored='everything',posted=day)
+        self.client.put(f'/api/transactions/{tx}/splits',json={
+            'expected_amount':-16000,'parts':[
+                {'amount':-6000,'category':'Groceries'},
+                {'amount':-5000,'category':'Shopping'},
+                {'amount':-5000,'category':'Shopping','ignored':'everything'}
+            ]}).raise_for_status()
+        report=self.client.get('/api/insights?day=2026-12-30').json()
+        self.assertEqual([(r['id'],r['amount']) for r in report['top']],[(tx,-11000),(second,-9000)])
+        self.assertEqual(report['current']['expense'],20000)
+        self.assertEqual({r['name']:r['amount'] for r in report['changes']},{'Groceries':6000,'Shopping':14000})
+
     def test_insight_trackers(self):
         url='/api/insights/tracker'
         v=dict(kind='Debt',name='Car',target=20000,balance=12000,apr=0,monthly=1000,extra=1000)
