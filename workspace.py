@@ -12,6 +12,7 @@ import splits
 VISIBLE = 'NOT EXISTS (SELECT 1 FROM plaid_removed r WHERE r.tx_id=t.id)'
 JOIN = ' FROM register_transactions t JOIN accounts a ON a.id=t.account_id WHERE '+VISIBLE
 COLS = """SELECT t.*,a.name account_name,
+ (SELECT alias FROM tx_identity WHERE tx_id=t.id) display_name,
  (SELECT s.suffix FROM plaid_card_suffix s WHERE s.external_key=t.external_key) card_suffix,
  (SELECT l.order_id FROM amazon_order_links l WHERE l.tx_id=t.id) amazon_order_id,
  EXISTS(SELECT 1 FROM amazon_order_links l WHERE l.tx_id=t.id AND
@@ -122,6 +123,76 @@ class Decision(BaseModel):
     undo:bool=False
 
 
+from collections import defaultdict
+from statistics import median
+from finance import shift_month, matches, PRIORITY
+
+
+def review_signals(c,start,end):
+    # Compare posted charges only to earlier observations on the same account.
+    seen=defaultdict(list)
+    # A reporting date override can move a bank posting outside the selected period.
+    lo,hi=c.execute('SELECT min(posted),max(posted) FROM register_transactions t WHERE '+VISIBLE+
+                    ' AND t.reporting_date BETWEEN ? AND ?',(start.isoformat(),end.isoformat())).fetchone()
+    if not lo:
+        return {}
+    start,end=date.fromisoformat(lo),date.fromisoformat(hi)
+    result={}
+    for row in c.execute("""SELECT t.id,t.merchant,t.account_id,t.posted,t.amount
+            FROM register_transactions t WHERE """+VISIBLE+"""
+            AND t.posted BETWEEN ? AND ? ORDER BY t.posted,t.id""",
+            ((start-timedelta(days=180)).isoformat(),end.isoformat())):
+        key=(row['account_id'],row['merchant'].strip().casefold(),row['amount']>0)
+        prior=seen[key]
+        amount=abs(row['amount'])
+        day=date.fromisoformat(row['posted'])
+        if day>=start:
+            recent=[v for d,v in prior if (day-d).days<=180]
+            if any(v==amount and (day-d).days<=1 for d,v in prior[-30:]):
+                result[row['id']]=('duplicate',amount)
+            elif len(recent)>=2 and amount>recent[-1]==recent[-2] and all(
+                    26<=(a-b).days<=35 for a,b in [(day,prior[-1][0]),(prior[-1][0],prior[-2][0])]) and row['amount']<0:
+                result[row['id']]=('increase',recent[-1])
+            elif len(recent)>=3 and row['amount']<0:
+                typical=round(median(recent))
+                result[row['id']]=('high' if amount>=max(typical*2,typical+2000) else 'usual',typical)
+        prior.append((day,amount))
+        del prior[:-60]
+    return result
+
+
+def merchant_detail(c,tx_id,rows):
+    item=c.execute('SELECT merchant FROM transactions t WHERE t.id=? AND '+VISIBLE,(tx_id,)).fetchone()
+    if not item:
+        raise HTTPException(404,'Merchant unavailable')
+    name=item[0]
+    today=date.today()
+    months={shift_month(today.replace(day=1),n).isoformat()[:7]:0 for n in range(-5,1)}
+    year=count=0
+    for day,total in c.execute("""SELECT t.reporting_date,-sum(t.amount) FROM reporting_allocations t
+        WHERE """+OVERVIEW_INCLUDED+""" AND t.merchant=? COLLATE NOCASE AND t.amount<0 GROUP BY t.id""",
+        (min(today.replace(month=1,day=1).isoformat(),min(months)+'-01'),(today+timedelta(days=1)).isoformat(),name)):
+        if day[:7] in months:
+            months[day[:7]]+=total
+        if day[:4]==str(today.year):
+            year+=total
+            count+=1
+    history=rows(c,"""SELECT t.id,t.reporting_date day,t.posted,t.amount,t.category,t.account_id,
+        coalesce(i.description,'') description,coalesce(i.alias,'') alias,a.name account,
+        EXISTS(SELECT 1 FROM tx_splits s WHERE s.tx_id=t.id) split
+        FROM register_transactions t JOIN accounts a ON a.id=t.account_id LEFT JOIN tx_identity i ON i.tx_id=t.id
+        WHERE """+VISIBLE+""" AND t.merchant=? COLLATE NOCASE ORDER BY day DESC,t.id DESC""",(name,))
+    rules=[dict(r) for r in c.execute('SELECT * FROM fm_rules'+PRIORITY)
+           if (r['match_on']=='exact' and r['merchant'].casefold()==name.strip().casefold())
+           or any(matches(r,dict(t,merchant=name)) for t in history)]
+    default=next((r['category'] for r in rules if r['enabled'] and r['match_on']=='exact'
+        and r['direction']=='any' and all(r[k] is None for k in ('account_id','amount','minimum','maximum'))),None)
+    for t in history:
+        del t['description']
+    return dict(name=name,months=months,year=year,average=round(year/count) if count else 0,
+                history=history,rules=rules,default=default)
+
+
 def install(app,db,init,rows,modes):
     amazon_orders.install(app,db,init)
     @app.get('/api/workspace')
@@ -140,19 +211,39 @@ def install(app,db,init,rows,modes):
                                          (summary['start'],summary['end'])).fetchone()[0]
             return {**modes(),'accounts':accounts,'transactions':splits.attach(c,rows(c,COLS+JOIN+' AND t.reporting_date>=? AND t.reporting_date<? ORDER BY t.reporting_date DESC,t.id DESC LIMIT 5',bounds)),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50'),'summary':summary,'labels':catalog(c),'property':prop}
 
-    def review_card(c,tx_id):
+    @app.get('/api/merchant/{tx_id}')
+    def merchant(tx_id:int):
+        init()
+        with db() as c:
+            return merchant_detail(c,tx_id,rows)
+
+    def review_card(c,tx_id,allow_reviewed=False):
         amazon_orders.ensure_schema(c)
-        items=rows(c,COLS+JOIN+" AND t.id=? AND NOT EXISTS (SELECT 1 FROM tx_review WHERE tx_id=t.id)",(tx_id,))
+        items=rows(c,COLS+JOIN+" AND t.id=?"+("" if allow_reviewed else " AND NOT EXISTS (SELECT 1 FROM tx_review WHERE tx_id=t.id)"),(tx_id,))
         if not items:
             raise HTTPException(409,'This transaction is no longer in the queue. Reload to continue.')
         card=splits.attach(c,items)[0]
         card['version']=hashlib.sha256(json.dumps(card,sort_keys=True).encode()).hexdigest()
+        if allow_reviewed:
+            card['reviewed']=bool(c.execute('SELECT 1 FROM tx_review WHERE tx_id=?',(tx_id,)).fetchone())
         return card
 
     @app.get('/api/review')
-    def queue(start:date,end:date):
+    def queue(start:date,end:date,mode:Literal['legacy','attention','unreviewed','all']='legacy'):
         init()
         with db() as c:
+            if mode!='legacy':
+                signals=review_signals(c,start,end)
+                result=[]
+                where=VISIBLE+" AND t.reporting_date BETWEEN ? AND ?" if mode=='all' else PENDING
+                for i,uncat in c.execute("""SELECT t.id,EXISTS(SELECT 1 FROM effective_transactions e
+                    WHERE e.id=t.id AND e.category='Uncategorized') AS missing
+                    FROM register_transactions t WHERE """+where+" ORDER BY missing DESC,t.reporting_date DESC,t.id DESC",
+                    (start.isoformat(),end.isoformat())):
+                    kind,value=signals.get(i,('',0))
+                    if mode!='attention' or uncat or kind in ('high','duplicate','increase'):
+                        result.append(dict(id=i,kind=kind,value=value))
+                return result
             # Only send IDs for the queue. Load full edit data one card at a time.
             ids=c.execute("""SELECT t.id FROM register_transactions t WHERE """+PENDING+"""
               ORDER BY EXISTS(SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND e.category='Uncategorized') DESC,
@@ -160,10 +251,10 @@ def install(app,db,init,rows,modes):
             return [r[0] for r in ids]
 
     @app.get('/api/review/{tx_id}')
-    def get_card(tx_id:int):
+    def get_card(tx_id:int,include_reviewed:bool=False):
         init()
         with db() as c:
-            return review_card(c,tx_id)
+            return review_card(c,tx_id,include_reviewed)
 
     @app.post('/api/review/{tx_id}')
     def decide(tx_id:int,decision:Decision):
@@ -236,8 +327,9 @@ def install(app,db,init,rows,modes):
         args=[]
         if q:
             sql+=' AND ('+' OR '.join('instr(lower('+col+'),lower(?))>0' for col in ('t.merchant','a.name','t.note','t.tags','t.category',
+                "(SELECT alias FROM tx_identity WHERE tx_id=t.id)",
                 "coalesce((SELECT l.order_id FROM amazon_order_links l WHERE l.tx_id=t.id),'')"))+' OR EXISTS (SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND (instr(lower(e.category),lower(?))>0 OR instr(lower(e.tags),lower(?))>0 OR instr(lower(e.note),lower(?))>0)))'
-            args.extend([q]*9)
+            args.extend([q]*10)
         if account_id is not None: sql+=' AND t.account_id=?'; args.append(account_id)
         if not transfers:
             sql+=" AND EXISTS (SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND lower(trim(e.category)) NOT IN (?,?,?,?))"

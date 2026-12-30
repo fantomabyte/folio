@@ -50,7 +50,7 @@ const Dashboard=(()=>{
   const heading=(title,id,label)=>'<div class="dash-heading"><h2>'+title+'</h2><button id="'+id+'" class="ghost">'+label+'</button></div>';
   function recent(){
     return '<section class="panel" data-widget="recent">'+heading('Recent transactions','viewPeriod','View all')+
-      state.transactions.map(t=>'<button class="dash-tx" data-edit="'+t.id+'">'+merchantBadge(t.merchant)+'<span>'+esc(t.merchant)+'<small>'+overviewDate(t.reporting_date)+(t.ignored?' · Excluded':'')+'</small></span><strong class="'+(t.ignored?'muted':t.amount>0?'positive':'')+'">'+(t.amount>0?'+':'')+money(t.amount)+'</strong></button>').join('')+
+      state.transactions.map(t=>'<button class="dash-tx" data-edit="'+t.id+'">'+merchantBadge(t.merchant)+'<span>'+esc(t.display_name||t.merchant)+'<small>'+overviewDate(t.reporting_date)+(t.ignored?' · Excluded':'')+'</small></span><strong class="'+(t.ignored?'muted':t.amount>0?'positive':'')+'">'+(t.amount>0?'+':'')+money(t.amount)+'</strong></button>').join('')+
       (state.transactions.length?'':'<p>No transactions in this period.</p>')+'</section>';
   }
   function html(){

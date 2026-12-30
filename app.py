@@ -32,7 +32,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.7.0-beta.21', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.7.0-beta.22', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -218,6 +218,9 @@ def edit_snapshot(c,id,include_date):
 def write_edit(c,id,data):
     c.execute('UPDATE transactions SET category=?,note=?,ignored=?,tags=? WHERE id=?',
               (*[data[k] for k in ('category','note','ignored','tags')],id))
+    if 'alias' in data:
+        from finance import set_alias
+        set_alias(c,id,data['alias'])
     if 'reporting_date' in data:
         if data['reporting_date'] is None:
             c.execute('DELETE FROM tx_dates WHERE tx_id=?',(id,))
@@ -284,7 +287,10 @@ def undo(id:int):
             c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(a['tx_id'],a['after_json'],a['before_json']))
             return {'ok':True}
         after=json.loads(a['after_json'])
-        if edit_snapshot(c,a['tx_id'],'reporting_date' in after)!=after:
+        current=edit_snapshot(c,a['tx_id'],'reporting_date' in after)
+        if 'alias' in after:
+            current['alias']=c.execute('SELECT alias FROM tx_identity WHERE tx_id=?',(a['tx_id'],)).fetchone()[0]
+        if current!=after:
             raise HTTPException(409,'Transaction has changed since this edit')
         write_edit(c,a['tx_id'],json.loads(a['before_json']))
         c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(a['tx_id'],a['after_json'],a['before_json']))

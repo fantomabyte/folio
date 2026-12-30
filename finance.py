@@ -31,6 +31,14 @@ def ensure_schema(c):
     # execute rather than executescript: never implicitly commit the Plaid transaction.
     for sql in SCHEMA:
         c.execute(sql)
+    c.execute("""CREATE TABLE IF NOT EXISTS tx_identity(
+        tx_id INTEGER PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,
+        description TEXT NOT NULL DEFAULT '', alias TEXT NOT NULL DEFAULT '')""")
+    fields={r[1] for r in c.execute('PRAGMA table_info(fm_rules)')}
+    for name,kind in [('match_on',"TEXT DEFAULT 'exact'"),('account_id','INTEGER'),
+                      ('minimum','INTEGER'),('maximum','INTEGER'),('alias',"TEXT DEFAULT ''")]:
+        if name not in fields:
+            c.execute(f'ALTER TABLE fm_rules ADD COLUMN {name} {kind}')
     if 'amount' not in {r[1] for r in c.execute('PRAGMA table_info(fm_rules)')}:
         c.execute('ALTER TABLE fm_rules ADD COLUMN amount INTEGER CHECK(amount>=0)')
     if 'note' not in {r[1] for r in c.execute('PRAGMA table_info(fm_rules)')}:
@@ -209,6 +217,11 @@ class Recurring(BaseModel):
 
 
 class Rule(BaseModel):
+    match_on:Literal['exact','contains','description']='exact'
+    account_id:int|None=Field(None,gt=0)
+    minimum:int|None=Field(None,ge=0,le=100000000000,strict=True)
+    maximum:int|None=Field(None,ge=0,le=100000000000,strict=True)
+    alias:str=Field('',max_length=300)
     merchant:str=Field(min_length=1,max_length=300)
     direction:Literal['any','income','expense']='any'
     category:str=Field(default='',max_length=200)
@@ -225,22 +238,37 @@ def clean_rule(v):
     r=v.model_dump();r['merchant']=r['merchant'].strip();r['category']=r['category'].strip()
     r['tags']=', '.join(dict.fromkeys(t.strip() for t in r['tags'].split(',') if t.strip()))
     r['note']=r['note'].strip()
-    if not r['merchant'] or not (r['category'] or r['tags'] or r['ignored'] or r['note']): raise HTTPException(422,'Merchant and at least one action required')
+    r['alias']=r['alias'].strip()
+    if r['amount'] is not None and (r['minimum'] is not None or r['maximum'] is not None):
+        raise HTTPException(422,'Choose an exact amount or a range')
+    if r['maximum'] is not None and (r['minimum'] or 0)>r['maximum']:
+        raise HTTPException(422,'Minimum exceeds maximum')
+    if not r['merchant'] or not (r['alias'] or r['category'] or r['tags'] or r['ignored'] or r['note']): raise HTTPException(422,'Merchant and at least one action required')
     return r
 
 
 def matches(r,t):
-    return (r['merchant'].casefold()==t['merchant'].strip().casefold() and
+    text=(t['description'] if r['match_on']=='description' else t['merchant']).strip().casefold()
+    term=r['merchant'].casefold()
+    return ((term==text if r['match_on']=='exact' else term in text) and
+            (r['account_id'] is None or t['account_id']==r['account_id']) and
+            (r['minimum'] is None or abs(t['amount'])>=r['minimum']) and
+            (r['maximum'] is None or abs(t['amount'])<=r['maximum']) and
             (r['amount'] is None or r['amount']==abs(t['amount'])) and
             (r['direction']=='any' or (r['direction']=='income' and t['amount']>0) or (r['direction']=='expense' and t['amount']<0)))
 
 
+RULE_TX="""SELECT t.*,coalesce(i.description,'') description,coalesce(i.alias,'') alias
+           FROM transactions t LEFT JOIN tx_identity i ON i.tx_id=t.id """
+PRIORITY=' ORDER BY (amount IS NULL),id'
+
+
 def apply_new_rule(c,txid):
     # Only new Plaid or manual records, not edits, backfill links or historical imports.
-    t=c.execute('SELECT * FROM transactions WHERE id=?',(txid,)).fetchone()
+    t=c.execute(RULE_TX+'WHERE t.id=?',(txid,)).fetchone()
     if not t or t['category']!='Uncategorized' or t['note'] or t['tags'] or t['ignored']:return False
     if c.execute('SELECT 1 FROM tx_splits WHERE tx_id=?',(txid,)).fetchone():return False
-    r=next((r for r in c.execute('SELECT * FROM fm_rules WHERE enabled=1 ORDER BY (amount IS NULL),id') if matches(r,t)),None)
+    r=next((r for r in c.execute('SELECT * FROM fm_rules WHERE enabled=1'+PRIORITY) if matches(r,t)),None)
     if not r:return False
     return apply_rule(c,r,t)
 
@@ -248,25 +276,34 @@ def apply_new_rule(c,txid):
 def apply_rule(c,r,t):
     before={k:t[k] for k in ('category','note','ignored','tags')}
     after={**before,'category':r['category'] or before['category'],'tags':r['tags'],'ignored':r['ignored'],'note':r['note'] or before['note']}
+    if r['alias']:
+        before['alias']=t['alias']
+        after['alias']=r['alias']
     if after==before:return False
+    if r['alias']:
+        set_alias(c,t['id'],r['alias'])
     c.execute('UPDATE transactions SET category=?,note=?,ignored=?,tags=? WHERE id=?',(*(after[k] for k in ('category','note','ignored','tags')),t['id']))
     c.execute('INSERT INTO audit(tx_id,before_json,after_json) VALUES(?,?,?)',(t['id'],json.dumps(before),json.dumps(after)))
     return True
 
 
+def set_alias(c,tx_id,alias):
+    c.execute('INSERT INTO tx_identity(tx_id,alias) VALUES(?,?) ON CONFLICT(tx_id) DO UPDATE SET alias=excluded.alias',(tx_id,alias))
+
+
 def historical_plan(c,r):
     ts=dicts(c,"""SELECT t.*, EXISTS(SELECT 1 FROM tx_splits s WHERE s.tx_id=t.id) has_split
-        FROM transactions t WHERE NOT EXISTS (SELECT 1 FROM plaid_removed p WHERE p.tx_id=t.id) ORDER BY t.id""")
+        FROM ("""+RULE_TX+""") t WHERE NOT EXISTS (SELECT 1 FROM plaid_removed p WHERE p.tx_id=t.id) ORDER BY t.id""")
     matched=[t for t in ts if matches(r,t)]
     changed=[t for t in matched if not t['has_split'] and r['enabled'] and
-             (t['category']!=(r['category'] or t['category']) or t['tags']!=r['tags'] or t['ignored']!=r['ignored'] or (r['note'] and t['note']!=r['note']))]
+             ((r['alias'] and t['alias']!=r['alias']) or t['category']!=(r['category'] or t['category']) or t['tags']!=r['tags'] or t['ignored']!=r['ignored'] or (r['note'] and t['note']!=r['note']))]
     signature={k:v for k,v in r.items() if k!='preview_digest'}
     digest=hashlib.sha256(json.dumps([signature,matched],sort_keys=True).encode()).hexdigest()
     return changed,{'historical_matches':len(matched),'historical_changes':len(changed),
                     'split_skipped':sum(t['has_split'] for t in matched),
                     'notes_replaced':sum(bool(r['note'] and t['note'] and t['note']!=r['note']) for t in changed),
                     'previously_classified':sum(bool(t['category']!='Uncategorized' or t['tags'] or t['ignored']) for t in changed),
-                    'digest':digest}
+                    'digest':digest,'examples':[{k:t[k] for k in ('merchant','amount','posted','category')} for t in changed[:8]]}
 
 
 def install(app,db,init):
@@ -325,13 +362,15 @@ def install(app,db,init):
         with db() as c:
             if r['apply_historical']:
                 return historical_plan(c,r)[1]
-            ts=dicts(c,"SELECT t.merchant,t.amount FROM transactions t WHERE t.category='Uncategorized' AND t.note='' AND t.tags='' AND t.ignored='' AND NOT EXISTS (SELECT 1 FROM plaid_removed p WHERE p.tx_id=t.id) AND NOT EXISTS (SELECT 1 FROM tx_splits s WHERE s.tx_id=t.id)")
+            ts=dicts(c,RULE_TX+"WHERE t.category='Uncategorized' AND t.note='' AND t.tags='' AND t.ignored='' AND NOT EXISTS (SELECT 1 FROM plaid_removed p WHERE p.tx_id=t.id) AND NOT EXISTS (SELECT 1 FROM tx_splits s WHERE s.tx_id=t.id)")
         return {'historical_matches':sum(matches(r,t) for t in ts),'historical_changes':0}
 
     def put_rule(v,id=None):
-        r=clean_rule(v);init();args=tuple(r[k] for k in ('merchant','direction','category','tags','ignored','enabled','amount','note'))
+        r=clean_rule(v);init();args=tuple(r[k] for k in ('merchant','direction','category','tags','ignored','enabled','amount','note','account_id','match_on','minimum','maximum','alias'))
         with db() as c:
             c.execute('BEGIN IMMEDIATE')
+            if r['account_id'] and not c.execute('SELECT 1 FROM accounts WHERE id=?',(r['account_id'],)).fetchone():
+                raise HTTPException(422,'Unknown account')
             changed=[]
             if r['apply_historical']:
                 if not r['enabled']:raise HTTPException(422,'Enable the rule before applying it to history')
@@ -339,8 +378,8 @@ def install(app,db,init):
                 if not r['preview_digest'] or r['preview_digest']!=preview['digest']:
                     raise HTTPException(409,'Historical matches changed or were not previewed. Preview again before saving.')
             if id is None:
-                id=c.execute('INSERT INTO fm_rules(merchant,direction,category,tags,ignored,enabled,amount,note) VALUES(?,?,?,?,?,?,?,?)',args).lastrowid
-            elif not c.execute('UPDATE fm_rules SET merchant=?,direction=?,category=?,tags=?,ignored=?,enabled=?,amount=?,note=? WHERE id=?',(*args,id)).rowcount:
+                id=c.execute('INSERT INTO fm_rules(merchant,direction,category,tags,ignored,enabled,amount,note,account_id,match_on,minimum,maximum,alias) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',args).lastrowid
+            elif not c.execute('UPDATE fm_rules SET merchant=?,direction=?,category=?,tags=?,ignored=?,enabled=?,amount=?,note=?,account_id=?,match_on=?,minimum=?,maximum=?,alias=? WHERE id=?',(*args,id)).rowcount:
                 raise HTTPException(404,'Rule not found')
             count=sum(apply_rule(c,r,t) for t in changed)
         return {'id':id,'ok':True,'historical_changes':count}

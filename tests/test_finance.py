@@ -23,6 +23,67 @@ class FinanceTests(unittest.TestCase):
 
     def post(self,path,body):return self.client.post('/api/finance/'+path,json=body)
 
+    def test_description_rule_range_account_and_alias(self):
+        rule=dict(match_on='description',merchant='Market #',minimum=500,maximum=800,
+                  account_id=1,direction='expense',category='Food',alias='Market')
+        self.post('rule',rule).raise_for_status()
+        with m.db() as c:
+            for amount in (-499,-500,-800,-801,500,-600):
+                i=self.tx(c,'POS',amount)
+                c.execute("INSERT INTO tx_identity(tx_id,description) VALUES(?,'MARKET #12')",(i,))
+                if amount==-600:
+                    c.execute('UPDATE transactions SET account_id=2 WHERE id=?',(i,))
+                self.assertEqual(f.apply_new_rule(c,i),amount in (-500,-800))
+        self.assertEqual(self.client.get('/api/transactions/page?q=Market').json()['total'],2)
+        self.assertEqual(self.post('rule',dict(rule,minimum=900)).status_code,422)
+        self.assertEqual(self.post('rule',dict(rule,amount=600)).status_code,422)
+
+    def test_alias_history_undo_preserves_bank_name(self):
+        with m.db() as c:
+            i=self.tx(c,'POS Market',-750)
+        rule=dict(merchant='market',match_on='contains',alias='Market',apply_historical=True)
+        preview=self.post('rule/preview',rule).json()
+        self.assertEqual(preview['examples'][0]['merchant'],'POS Market')
+        self.post('rule',dict(rule,preview_digest=preview['digest'])).raise_for_status()
+        with m.db() as c:
+            audit=c.execute('SELECT id FROM audit WHERE tx_id=?',(i,)).fetchone()[0]
+        self.client.post(f'/api/audit/{audit}/undo',json={}).raise_for_status()
+        t=self.client.get(f'/api/review/{i}').json()
+        self.assertEqual((t['merchant'],t['display_name']),('POS Market',''))
+
+    def test_merchant_overview(self):
+        with m.db() as c:
+            i=self.tx(c,'Market',-1234,'Groceries')
+            self.tx(c,'MARKET',-234,'Internal Transfers')
+            self.tx(c,'Market',-900,ignored='everything')
+            self.tx(c,'Market Street',-777)
+        self.post('rule',dict(merchant='Market',category='Food')).raise_for_status()
+        d=self.client.get(f'/api/merchant/{i}').json()
+        self.assertEqual((d['months'][self.month],d['year'],d['average'],len(d['history']),d['default']),
+                         (1234,1234,1234,3,'Food'))
+
+    def test_review_modes_and_flags(self):
+        with m.db() as c:
+            for days in (60,30):
+                self.tx(c,'Music',-900,'Music',posted=self.today-timedelta(days=days))
+            rise=self.tx(c,'Music',-1200,'Music')
+            normal=self.tx(c,'Cafe',-700,'Food')
+            duplicate=self.tx(c,'Cafe',-700,'Food')
+            missing=self.tx(c,'Other',-200)
+            for days in (10,20,30):
+                self.tx(c,'Fuel',-2000,'Gas',posted=self.today-timedelta(days=days))
+            high=self.tx(c,'Fuel',-8100,'Gas')
+        def queue(mode):
+            return {r['id']:r['kind'] for r in self.client.get(f'/api/review?start={self.today}&end={self.today}&mode={mode}').json()}
+        self.assertEqual(queue('attention'),{rise:'increase',duplicate:'duplicate',missing:'',high:'high'})
+        self.assertIn(normal,queue('unreviewed'))
+        url=f'/api/review/{duplicate}'
+        self.client.post(url,json={'version':self.client.get(url).json()['version']}).raise_for_status()
+        self.assertNotIn(duplicate,queue('attention'))
+        self.assertNotIn(duplicate,queue('unreviewed'))
+        self.assertIn(duplicate,queue('all'))
+        self.assertTrue(self.client.get(url+'?include_reviewed=true').json()['reviewed'])
+
     def test_budget_and_reports_exclude_transfers_removed_and_ignored(self):
         with m.db() as c:
             self.tx(c,'Market',-1200,'Groceries');self.tx(c,'Market',-300,'Groceries');self.tx(c,'Market',-900,'Groceries','budget');self.tx(c,'Hidden',-100,'Shopping','everything');self.tx(c,'Transfer',-80000,'Internal Transfers');self.tx(c,'Payroll',10000,'Income');self.tx(c,'Refund',200,'Groceries')

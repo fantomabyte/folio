@@ -248,6 +248,9 @@ def sync(db, dbpath, item_id):
                     if not old:
                         from finance import ensure_schema as ensure_finance_schema, apply_new_rule
                         ensure_finance_schema(c)
+                        description=t.get('original_description') or t.get('name') or ''
+                        if description:
+                            c.execute('INSERT INTO tx_identity(tx_id,description) VALUES(?,?)',(local,description))
                         apply_new_rule(c,local)
                 for t in page['removed']:
                     key=prefix+t['transaction_id']

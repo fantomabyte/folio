@@ -323,3 +323,39 @@ body.reviewing footer {display:none}
   .review-card p {font-size:12px}
  }
 }
+
+/* Review, rules and merchant details */
+#reviewMode {width:auto;max-width:calc(100% - 94px);min-height:44px;text-align:center;font-size:17px;font-weight:650;color:var(--text);border:0;background:transparent;padding:4px}
+#reviewRoom #cardMerchant {display:inline;color:inherit;background:none;font:inherit;white-space:normal;overflow-wrap:anywhere;border:0;padding:0;min-height:0}
+#reviewRoom #remember {background:var(--panel);color:var(--accent);border-radius:18px;font-size:14px;min-height:42px;padding:6px 12px}
+#reviewRoom {grid-template-columns:minmax(0,1fr)}
+#reviewRoom>small {font-size:12px}
+.ruleTop,.ruleItem,.rulePair,.monthBars {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ruleItem,.merchantSheet .ruleTop {padding:15px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.automations .ruleTop {padding-bottom:18px}
+.automations .ruleTop h2,.merchantTitle h2 {margin:0}
+.ruleItem>div {flex:1;min-width:0}
+.ruleItem strong,.automations small,.merchantSheet small,.ruleForm small {display:block;font-size:13px;line-height:1.45;color:var(--muted);margin:3px 0}
+.ruleItem strong {color:var(--accent);font-weight:600}
+.ruleItem .merchant-initial,.ruleItem .merchant-logo,.merchantTitle :is(.merchant-initial,.merchant-logo) {display:grid;place-items:center;background:var(--selected);color:var(--accent);border-radius:50%;width:38px;height:38px;flex:none;font-weight:700}
+.ruleTop button,.ruleItem button {width:auto;flex:none;padding:8px 10px;font-size:14px}
+.ruleForm,.merchantSheet {display:grid;gap:10px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.ruleForm>b {color:var(--accent);font-size:14px;letter-spacing:.08em;text-transform:uppercase;margin-top:6px}
+.rulePair>* {min-width:0;flex:1}
+#modal:has(.merchantSheet) .modalactions {display:none}
+.merchantTitle {display:grid;justify-items:center;gap:7px;text-align:center}
+.merchantStats {padding:16px;background:var(--selected);border-radius:19px}
+.merchantStats strong {display:block;font-size:29px;letter-spacing:-.035em}
+.monthBars {margin:12px 0 16px;align-items:end;gap:2px;font-size:11px}
+.monthBars div {flex:1;min-width:0;text-align:center}
+.monthBars small {font-size:10px}
+.monthBars i {display:block;margin:4px auto;width:70%;border-radius:5px;background:color-mix(in srgb,var(--accent) 40%,transparent)}
+.monthBars div:last-child i {background:var(--accent)}
+.merchantSheet .merchantRule {width:100%;text-align:left;color:var(--text);background:var(--bg);white-space:normal}
+.merchantSheet h3 {margin:10px 0 0}
+.merchantSheet .ruleTop {padding:8px 0}
+.merchantSheet .ruleTop button {max-width:56%;white-space:normal}
+@media (max-width:700px){
+ body.mint main:has(.automations)>header {display:none}
+ .automations .ruleTop h2 {font-size:18px}
+}

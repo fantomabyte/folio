@@ -46,7 +46,7 @@ test('phone navigation exposes all destinations, including secondary pages',()=>
   vm.runInNewContext(source.slice(source.indexOf('function phoneMenu'),source.indexOf('function labelPhoneTable'))+'phoneMenu(nav,"Bills");phoneMenu(nav,"Reports")',{...ctx,nav});
   assert.deepEqual(tabs,['Home','Activity','Accounts','Plan']);
   assert.equal(toggle.active,true);
-  assert.deepEqual([...Object.keys(labels),...links,'Rules','Budgets'].sort(),Object.keys(routes).sort());
+  assert.deepEqual([...Object.keys(labels),...links,'Budgets'].sort(),Object.keys(routes).sort());
 });
 
 test('mobile records retain controls and map headings to the correct cells',()=>{

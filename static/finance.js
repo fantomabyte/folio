@@ -3,29 +3,126 @@
 let fmData=null, fmMonth='', fmDays=30, fmSerial=0;
 const fmPages=['Budgets','Recurring','Reports','Rules'];
 const fmFrequency=['weekly','biweekly','monthly','quarterly','annual'];
-function fmShell(){return `<div class="toolbar"><label class="page-size">Report month <input type="month" id="fmMonth" value="${esc(fmMonth||today().slice(0,7))}"></label><label class="page-size">Forecast <select id="fmDays">${[30,60,90].map(n=>`<option value="${n}" ${fmDays===n?'selected':''}>${n} days</option>`).join('')}</select></label><button class="secondary" data-fm="reload">Refresh</button></div><div id="fmBody" class="stack" aria-live="polite"><p>Loading financial management…</p></div>`}
+function fmShell(){if(page==="Rules")return '<div id="fmBody" class="stack" aria-live="polite">Loading rules…</div>';return `<div class="toolbar"><label class="page-size">Report month <input type="month" id="fmMonth" value="${esc(fmMonth||today().slice(0,7))}"></label><label class="page-size">Forecast <select id="fmDays">${[30,60,90].map(n=>`<option value="${n}" ${fmDays===n?'selected':''}>${n} days</option>`).join('')}</select></label><button class="secondary" data-fm="reload">Refresh</button></div><div id="fmBody" class="stack" aria-live="polite"><p>Loading financial management…</p></div>`}
 async function fmLoad(){const serial=++fmSerial,currentPage=page;try{const d=await api('finance?'+new URLSearchParams({month:fmMonth||today().slice(0,7),days:fmDays}));if(serial!==fmSerial||page!==currentPage||!$('fmBody'))return;fmData=d;$('fmBody').innerHTML=({Budgets:fmBudgets,Recurring:fmRecurring,Reports:fmReports,Rules:fmRules,Bills:fmBills}[page])()}catch(err){if(serial===fmSerial&&$('fmBody'))$('fmBody').textContent='Could not load financial management: '+err.message}}
-function fmAttach(){if(!$('fmBody'))return;$('fmMonth').onchange=()=>{fmMonth=$('fmMonth').value;fmLoad()};$('fmDays').onchange=()=>{fmDays=Number($('fmDays').value);fmLoad()};fmLoad()}
+function fmAttach(){if(!$('fmBody'))return;if(page==='Rules')return fmLoad();$('fmMonth').onchange=()=>{fmMonth=$('fmMonth').value;fmLoad()};$('fmDays').onchange=()=>{fmDays=Number($('fmDays').value);fmLoad()};fmLoad()}
 function fmBar(amount,total,color){amount=FolioPrivacy.number(amount);total=FolioPrivacy.number(total);const width=total>0?Math.max(0,Math.min(100,amount/total*100)):0;return `<div class="bar"><i style="width:${width}%;background:${color}"></i></div>`}
 function fmBudgets(){const d=fmData,total=sum(d.budgets,x=>x.amount),spent=sum(d.budgets,x=>x.spent);return `<div class="cards">${card('Budgeted',total,'Monthly category limits')}${card('Budgeted category spending',spent,'Gross included purchases')}${card('Remaining',total-spent,'Across budgeted categories',spent>total?'negative':'positive')}${card('Other spending',d.summary.expense-spent,'Categories without a budget')}</div>${panel('Monthly category budgets',`<button data-fm="budget">+ Add or update budget</button>`+lines(d.budgets,(b,i)=>`<div class="fm-budget"><div class="line"><div>${labelChip('category',b.category)}<small>${money(b.spent)} of ${money(b.amount)} · ${money(Math.abs(b.remaining))} ${b.remaining<0?'over':'left'}</small></div><div><button class="ghost" data-fm="budget" data-i="${i}">Edit</button> <button class="ghost" data-fm="budget-delete" data-i="${i}">Remove</button></div></div>${fmBar(b.spent,b.amount,b.remaining<0?'var(--danger)':'var(--accent)')}</div>`,'Set your first monthly budget.')+`<p class="tiny">Limits repeat each month. Changing a limit also changes the historical comparison. Excluded transactions and transfer categories are omitted. Refunds do not reduce gross spending.</p>`)}`}
 function fmRecurring(){const d=fmData;return panel('Confirmed recurring payments',`<button data-fm="recurring">+ Add recurring payment</button>`+lines(d.recurring,(r,i)=>`<div class="line"><div><strong>${esc(r.name)}</strong><small>${esc(r.kind)} · ${esc(r.cadence)} · anchor ${esc(dateDisplay(r.next_due))} · ${r.forecast?'Included in forecast':'Not in forecast'}</small></div><div class="right">${money(r.amount)} <button class="ghost" data-fm="recurring" data-i="${i}">Edit</button> <button class="ghost" data-fm="recurring-delete" data-i="${i}">Remove</button></div></div>`,'No confirmed recurring payments yet.')+`<p class="tiny">Confirm the schedule and next charge. These are planning records, not new financial transactions.</p>`)+panel('Detected recurring activity',`<p>Suggestions from repeated posted transactions with consistent dates. Verify renewals, cancellation status and payment method before confirming.</p>`+lines(d.suggestions,(r,i)=>`<div class="line"><div><strong>${esc(r.name)}</strong><small>${esc(state.accounts.find(a=>a.id===r.account_id)?.name||'Account')} · ${esc(r.kind)} · ${esc(r.cadence)} · ${r.count} observations · last ${esc(dateDisplay(r.last))}</small></div><div class="right">${money(r.amount)} <button class="ghost" data-fm="suggestion" data-i="${i}">Review</button></div></div>`,'No unconfirmed patterns detected.'))}
 function fmBills(){const d=fmData;return panel('Unpaid past-due bills',lines(d.overdue,r=>`<div class="line"><div>${esc(r.name)}<small>${esc(dateDisplay(r.date))}</small></div><strong class="negative">${money(r.amount)}</strong></div>`,'No overdue bill records.')+`<p class="tiny">Projected recurring dates are calculated from the bill's due-date anchor. Paid status applies only to the original bill entry. Update due dates and amounts as needed.</p>`)}
 function fmReports(){const d=fmData,f=d.forecast,net=d.summary.income-d.summary.expense;return `<div class="cards">${card('Income',d.summary.income,'Included positive transactions')}${card('Spending',d.summary.expense,'Gross included purchases')}${card('Net flow',net,'Income minus spending',net<0?'negative':'positive')}${card('Previous month spending',d.previous.expense,'Full previous month')}</div><div class="layout">${panel('Six-month spending trend',lines(d.trend,r=>`<div class="barrow"><span>${esc(r.month)}</span><strong>${money(r.expense)}</strong>${fmBar(r.expense,Math.max(1,...d.trend.map(x=>x.expense)),'var(--accent)')}<small>Income ${money(r.income)}</small></div>`))}${panel('Category spending',lines(d.categories.slice(0,30),r=>`<div class="barrow"><span>${labelChip('category',r.name)}</span><strong>${money(r.amount)}</strong>${fmBar(r.amount,d.summary.expense,'var(--accent)')}</div>`))}</div>${panel('Review priorities',`<div class="line"><span>Categories over budget</span><strong>${d.budgets.filter(b=>b.remaining<0).length}</strong></div><div class="line"><span>Past-due bill records</span><strong>${d.overdue.length}</strong></div><div class="line"><span>Unconfirmed recurring patterns</span><strong>${d.suggestions.length}</strong></div><div class="line"><span>Projected cash shortfall</span><strong class="${f.projected<0?'negative':''}">${money(Math.max(0,-f.projected))}</strong></div><button class="secondary" data-go="Budgets">Review budgets</button> <button class="secondary" data-go="Recurring">Review recurring payments</button>`)}${panel('Merchant spending · top 25',lines(d.merchants,r=>`<div class="line"><div class="merchant-cell">${merchantBadge(r.name)}<strong title="${esc(r.name)}">${esc(r.name)}</strong></div><strong>${money(r.amount)}</strong></div>`))}${panel('Cash-flow projection',`<div class="cards">${card('Starting cash',f.cash,'All cash account balances')}${card('Planned income',f.income,'Confirmed forecast entries')}${card('Planned outflows',f.expense+f.overdue,'Bills, overdue and forecast entries')}${card('Projected cash',f.projected,`After ${d.days} days`,f.projected<0?'negative':'positive')}</div><p>Scenario estimate, not a bank balance prediction. Include only expected cash movements; do not count both a credit-card purchase and its payment, or a bill and its duplicate recurring plan. Cash balances include savings and earmarked funds. Unplanned spending is not modeled.</p><button class="secondary" data-go="Bills">View calendar</button>`)}${panel('Net worth history',`<button data-fm="snapshot">Record current balance snapshot</button><p class="tiny">One observed snapshot per day, updated by successful bank syncs or this button. Historical asset values are not inferred from transactions.</p>`+WorkspaceUI.trend(d.snapshots)+lines(d.snapshots.slice(-10).reverse(),r=>`<div class="line"><div>${esc(dateDisplay(r.day))}<small>Cash ${money(r.cash)}</small></div><strong>${money(r.total)}</strong></div>`,'No snapshots recorded yet.'))}`}
 function fmNetChart(points){if(points.length<2)return '';const values=points.map(x=>FolioPrivacy.number(x.total)),lo=Math.min(...values),hi=Math.max(...values),span=Math.max(1,hi-lo),coords=points.map((r,i)=>`${10+280*i/(points.length-1)},${90-80*(values[i]-lo)/span}`).join(' ');return `<svg class="fm-chart" viewBox="0 0 300 100" role="img" aria-label="Net worth history line chart"><polyline points="${coords}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><div class="line"><small>${esc(dateDisplay(points[0].day))} · ${money(points[0].total)}</small><small>${esc(dateDisplay(points.at(-1).day))} · ${money(points.at(-1).total)}</small></div>`}
-function fmRules(){return panel('Automatic transaction rules',`<button data-fm="rule">+ Create rule</button><p>Rules match merchant, direction and optional exact amount. Amount-specific rules take priority; first enabled match within each group wins. Rules apply to new unclassified transactions, or to matching history when explicitly confirmed.</p>`+lines(fmData.rules,(r,i)=>`<div class="line"><div><strong>${esc(r.merchant)}</strong><small>${r.enabled?'Enabled':'Disabled'} · ${esc(r.direction)} · ${r.amount==null?'Any amount':money(r.amount)} · ${esc(r.category||'Keep category')} · ${esc(r.tags||'No tags')} · ${esc(r.ignored||'Included')}${r.note?' · Notes: '+esc(r.note):''}</small></div><div><button class="ghost" data-fm="rule" data-i="${i}">Edit</button> <button class="ghost" data-fm="rule-delete" data-i="${i}">Remove</button></div></div>`,'No automatic rules yet.')+`<p class="tiny">Historical application replaces category (if specified), tags and exclusion. Nonblank rule notes replace existing notes; blank notes preserve them. Split transactions are preserved. Metadata changes can be undone in Settings → Transaction edit history.</p>`)}
+const matchLabels={exact:'Merchant is',contains:'Merchant contains',description:'Description contains'};
+function ruleScope(r){
+  const account=state.accounts.find(a=>a.id===r.account_id)?.name;
+  const amount=r.amount!=null?money(r.amount):r.minimum!=null&&r.maximum!=null?money(r.minimum)+' – '+money(r.maximum):
+    r.minimum!=null?'From '+money(r.minimum):r.maximum!=null?'Up to '+money(r.maximum):'';
+  return [matchLabels[r.match_on],account||'All accounts',r.direction==='any'?'':r.direction,amount].filter(Boolean).join(' · ');
+}
+function ruleActions(r){
+  return [r.alias?'Rename to '+r.alias:'',r.category,r.tags,r.ignored?'Exclude from '+r.ignored:'',r.note?'Add note':''].filter(Boolean).join(' · ');
+}
+function fmRules(){
+  const rules=fmData.rules.slice().sort((a,b)=>Number(a.amount==null)-Number(b.amount==null));
+  return `<div class="panel automations"><div class="ruleTop"><div><h2>Transaction rules</h2>
+    <small>${rules.filter(r=>r.enabled).length} active · First match wins</small></div>
+    <button data-fm="rule">+ New rule</button></div>
+    ${lines(rules,r=>`<div class="ruleItem">${merchantBadge(r.merchant)}
+      <div><b>${esc(r.merchant)}</b>${r.enabled?'':' · Paused'}
+      <small>${esc(ruleScope(r))}</small><strong>→ ${esc(ruleActions(r))}</strong></div>
+      <button class="ghost" data-fm="rule" data-i="${fmData.rules.indexOf(r)}">Edit</button></div>`,
+      'Create a rule to categorize new transactions automatically.')}
+    <p class="tiny">Rules run in this order on new, unclassified transactions without tags, notes, exclusions or splits. Exact amounts come first. You can preview existing matches before saving.</p></div>`;
+}
 function fmBudgetEditor(b={}){const cats=[...new Set([...state.labels.categories,...(b.category?[b.category]:[])])].filter(x=>!['Internal Transfers','Credit Card Payment','Savings Transfer'].includes(x));modal('Monthly category budget',select('category','Category',b.category||cats[0],cats.map(x=>[x,x]))+input('amount','Monthly limit ($)',b.amount?b.amount/100:'','number','required min="0.01" step="0.01"'),v=>api('finance/budget','POST',{category:v.category,amount:cents(v.amount)}));if(b.category)$('fields').querySelector('[name=category]').disabled=true; // disabled fields are omitted; preserve original key below
 if(b.category)saveAction=v=>api('finance/budget','POST',{category:b.category,amount:cents(v.amount)});}
 function fmRecurringEditor(r={}){const kind=r.kind==='subscription candidate'?'subscription':r.kind||'expense';modal(r.id?'Edit recurring payment':'Confirm recurring payment',input('name','Name',r.name||'','text','required maxlength="300"')+select('kind','Type',kind,[['subscription','Subscription'],['expense','Expense'],['income','Income']])+input('amount','Amount ($, positive)',r.amount?Math.abs(r.amount)/100:'','number','required min="0.01" step="0.01"')+input('next_due','Next expected date',r.next_due||today(),'date','required')+select('cadence','Frequency',r.cadence||'monthly',fmFrequency.map(x=>[x,x]))+select('forecast','Include as a cash-flow event',r.forecast?'yes':'no',[['no','No'],['yes','Yes — not duplicated by a bill']])+`<p class="tiny">Forecast only actual cash movements. Confirm that this payment is not already in the bill calendar.</p>`,v=>api('finance/recurring'+(r.id?'/'+r.id:''),r.id?'PATCH':'POST',{...v,amount:cents(v.amount)*(v.kind==='income'?1:-1),forecast:v.forecast==='yes'}))}
 function fmRuleEditor(r={}){
-  modal(r.id?'Edit rule':'Create rule',input('merchant','Exact merchant name',r.merchant||'','text','required maxlength="300"')+input('amount','Amount ($, optional exact absolute amount)',r.amount==null?'':(r.amount/100).toFixed(2),'number','min="0" step="0.01" placeholder="Any amount"')+select('direction','Direction',r.direction||'any',[['any','Any'],['income','Income'],['expense','Expense']])+select('category','Set category',r.category||'',[['','Keep current category'],...[...new Set([...state.labels.categories,...(r.category?[r.category]:[])])].map(x=>[x,x])])+input('tags','Tags (comma-separated)',r.tags||'')+`<label>Notes<textarea name="note" maxlength="12000" placeholder="Blank keeps existing notes">${esc(r.note||'')}</textarea></label><p class="tiny">Nonblank notes replace existing notes on matched transactions.</p>`+select('ignored','Exclusion',r.ignored||'',[['','Included'],['budget','Budget'],['everything','Everything']])+select('enabled','Enabled',r.enabled===0||r.enabled===false?'no':'yes',[['yes','Yes'],['no','No']])+`<label class="checkline"><input type="checkbox" name="apply_historical" value="yes"> Apply change to all previous transactions</label><p class="tiny">Unchecked: future transactions only. Checked: preview and confirm historical changes, including previously classified transactions. Existing splits are preserved. Blank rule notes preserve existing notes.</p>`,async v=>{
-    const body={...v,amount:v.amount===''?null:cents(v.amount),enabled:v.enabled==='yes',apply_historical:v.apply_historical==='yes'};
-    if(body.apply_historical){
-      const p=await api('finance/rule/preview','POST',body);
-      if(!window.confirm(`${p.historical_matches} historical matches. ${p.historical_changes} will change (${p.previously_classified} previously classified), ${p.split_skipped} split transactions will be skipped. Category (if specified), tags and exclusion may be replaced. ${body.note.trim()?`${p.notes_replaced} existing nonblank notes will be replaced.`:'Notes are preserved.'} Apply and save?`))throw Error('Rule not saved');
-      body.preview_digest=p.digest;
-    }
-    return api('finance/rule'+(r.id?'/'+r.id:''),r.id?'PATCH':'POST',body);
-  });
+  const dollars=(field,label)=>input(field,label,r[field]==null?'':(r[field]/100).toFixed(2),'number','min="0" step="0.01" placeholder="Any"');
+  const body=v=>{
+    const result={...v,account_id:Number(v.account_id)||null,enabled:v.enabled==='yes',apply_historical:v.apply_historical==='yes'};
+    for(const k of ['minimum','maximum','amount'])result[k]=v[k]===''?null:cents(v[k]);
+    return result;
+  };
+  modal(r.id?'Edit rule':'New transaction rule',
+    '<div class="ruleForm"><b>When</b>'+
+    select('match_on','Match by',r.match_on||'exact',Object.entries(matchLabels))+
+    input('merchant','Merchant or description',r.merchant||'','text','required maxlength="300"')+
+    '<small>Descriptions use bank text captured on new syncs.</small>'+
+    select('account_id','Account',String(r.account_id||''),[['','All accounts'],...state.accounts.map(a=>[String(a.id),a.name])])+
+    select('direction','Direction',r.direction||'any',[['any','Any'],['income','Income'],['expense','Expense']])+
+    '<div class="rulePair">'+dollars('minimum','Min ($)')+dollars('maximum','Max ($)')+'</div>'+
+    dollars('amount','Exact amount ($) instead of range')+
+    '<b>Then</b>'+select('category','Set category',r.category||'',[['','Keep current category'],...[...new Set([...state.labels.categories,r.category].filter(Boolean))].map(x=>[x,x])])+
+    input('alias','Display name',r.alias||'','text','maxlength="300" placeholder="Keep original"')+
+    input('tags','Tags (comma-separated)',r.tags||'')+
+    `<label>Notes<textarea name="note" maxlength="12000">${esc(r.note||'')}</textarea></label>`+
+    select('ignored','Exclusion',r.ignored||'',[['','Included'],['budget','Budget'],['everything','Everything']])+
+    select('enabled','Status',r.enabled===0?'no':'yes',[['yes','Active'],['no','Paused']])+
+    `<label class="checkline"><input type="checkbox" name="apply_historical" value="yes"> Apply to matching history</label>
+    <small>Off by default. Applying to history replaces tags and exclusions, even when blank. Blank notes keep existing notes.</small>
+    <button type="button" class="secondary" id="checkRule">Preview matches</button><div id="rulePreview" aria-live="polite"></div>
+    ${r.id?'<button type="button" id="deleteRule" class="ghost">Delete rule</button>':''}</div>`,
+    async v=>{
+      const data=body(v);
+      if(data.apply_historical){
+        const result=await preview(data);
+        if(!confirm(summary(result)+' Replace tags and exclusions on these transactions and save?'))throw Error('Rule not saved');
+        data.preview_digest=result.digest;
+      }
+      return api('finance/rule'+(r.id?'/'+r.id:''),r.id?'PATCH':'POST',data);
+    });
+  const box=$('rulePreview');
+  const summary=p=>p.historical_matches+' matches · '+p.historical_changes+' changes · '+p.split_skipped+' splits skipped · '+p.previously_classified+' previously classified · '+p.notes_replaced+' notes replaced.';
+  let serial=0;
+  $('fields').querySelector('.ruleForm').oninput=()=>{serial++;box.replaceChildren()};
+  async function preview(data){
+    const request=++serial;
+    const p=await api('finance/rule/preview','POST',{...data,apply_historical:true});
+    if(request!==serial||!box.isConnected)throw Error('Rule changed. Preview again.');
+    box.innerHTML='<b>'+summary(p)+'</b>'+(data.apply_historical?'':'<p>Illustration only. History will stay unchanged.</p>')+
+      p.examples.map(t=>`<p>${overviewDate(t.posted)} · ${money(t.amount)}<br>${esc(t.merchant)} · ${esc(t.category)} → ${esc(ruleActions(data))}</p>`).join('');
+    return p;
+  }
+  $('checkRule').onclick=async()=>{
+    try{await preview(body(Object.fromEntries(new FormData($('editor')))));box.scrollIntoView({block:'nearest'})}
+    catch(e){box.textContent=e.message}
+  };
+  if($('deleteRule'))$('deleteRule').onclick=async()=>{
+    if(!confirm('Delete this rule? Past transactions will keep their changes.'))return;
+    try{await api('finance/rule/'+r.id,'DELETE');$('modal').close();await refresh()}
+    catch(e){$('formError').textContent=e.message}
+  };
 }
 
+async function merchantPage(id){
+  const source=$('content').firstElementChild;
+  if(FolioPrivacy.active())return;
+  const d=await api('merchant/'+id);
+  if(FolioPrivacy.active()||$('modal').open||!source?.isConnected)return;
+  const months=Object.entries(d.months),max=Math.max(1,...Object.values(d.months));
+  const alias=d.history.find(t=>t.id===id)?.alias;
+  modal('Merchant details',`<section class="merchantSheet">
+    <div class="merchantTitle">${merchantBadge(d.name)}<h2>${esc(alias||d.name)}</h2>
+    ${alias?'<small>'+esc(d.name)+'</small>':''}</div>
+    <button type="button" class="ghost" id="merchantEdit">Edit this transaction ›</button>
+    <div class="merchantStats"><small>Spent this month</small><strong>${money(months.at(-1)[1])}</strong>
+    <div class="monthBars">${months.map(([month,n])=>`<div title="${money(n)}"><small>${n?'$'+Math.round(n/100):''}</small><i style="height:${n?Math.max(3,n/max*68):2}px"></i>${overviewDate(month+'-01').slice(0,3)}</div>`).join('')}</div>
+    <div class="rulePair"><div><small>This year</small><b>${money(d.year)}</b></div><div><small>Average this year</small><b>${money(d.average)}</b></div></div></div>
+    <div class="ruleTop"><b>Default category</b><button id="merchantDefault" type="button" class="ghost">${esc(d.default||'Set default')} ›</button></div>
+    ${d.rules.map((r,i)=>`<button class="merchantRule" type="button" data-related="${i}">${r.enabled?'':'Paused · '}${esc(r.merchant)} → ${esc(ruleActions(r))}<small>${esc(ruleScope(r))}</small></button>`).join('')}
+    <button type="button" id="merchantNew" class="secondary">+ New rule</button>
+    <h3>Transactions</h3>${d.history.map(t=>`<div class="ruleTop"><div>${overviewDate(t.day)}<small>${esc(t.account)} · ${t.split?'Split':esc(t.category)}</small></div><b>${money(t.amount)}</b></div>`).join('')}</section>`,()=>{throw Error('Choose a rule to edit')});
+  function edit(rule){$('modal').close();fmRuleEditor(rule||{merchant:d.name})}
+  $('merchantEdit').onclick=async()=>{
+    try{
+      const tx=await api('review/'+id+'?include_reviewed=true');
+      if(!$('merchantEdit')||!$('modal').open||FolioPrivacy.active())return;
+      $('modal').close();txEditor(tx);
+    }catch(e){$('formError').textContent=e.message}
+  };
+  $('merchantNew').onclick=()=>edit();
+  $('merchantDefault').onclick=()=>edit(d.rules.find(r=>r.enabled&&r.match_on==='exact'&&r.direction==='any'&&[r.account_id,r.minimum,r.maximum,r.amount].every(x=>x==null)));
+  document.querySelectorAll('[data-related]').forEach(b=>b.onclick=()=>edit(d.rules[b.dataset.related]));
+}
 document.body.addEventListener('click',async e=>{const b=e.target.closest('button[data-fm]');if(!b)return;const d=b.dataset,i=Number(d.i),r=fmData;if(!r&&d.fm!=='reload')return;try{if(d.fm==='reload')return fmLoad();if(d.fm==='budget')return fmBudgetEditor(r.budgets[i]);if(d.fm==='recurring')return fmRecurringEditor(r.recurring[i]);if(d.fm==='suggestion')return fmRecurringEditor(r.suggestions[i]);if(d.fm==='rule')return fmRuleEditor(r.rules[i]);if(d.fm==='snapshot'){await api('finance/snapshot','POST');await fmLoad();notice('Balance snapshot saved.');return}if(!d.fm.endsWith('-delete')||!window.confirm('Remove this planning record? Financial transactions will not be deleted.'))return;const path=d.fm==='budget-delete'?'budget?category='+encodeURIComponent(r.budgets[i].category):d.fm==='recurring-delete'?'recurring/'+r.recurring[i].id:'rule/'+r.rules[i].id;await api('finance/'+path,'DELETE');await fmLoad();notice('Planning record removed.')}catch(err){notice(err.message)}});

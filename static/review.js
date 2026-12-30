@@ -42,23 +42,32 @@ const Review=(()=>{
     if(!room){session=null;return}
     const {start,end}=state.summary;
     const range=new URLSearchParams({start,end}).toString();
-    if(session?.range!==range)session={range,skips:new Set(),history:[],focus:null};
+    if(session?.range!==range)session={range,skips:new Set(),history:[],focus:null,mode:'attention',done:new Set()};
     const s=session;
     room.innerHTML=`<div class="review-bar"><button id="leaveReview" aria-label="Return to Home">${homeIcon(icons.leave)}</button>
-      <strong id="reviewCount" aria-live="polite">Review transactions</strong>
+      <select aria-label="Review mode" id="reviewMode">
+        <option value="attention">Needs attention</option><option value="unreviewed">Unreviewed</option><option value="all">All transactions</option>
+      </select>
       <button id="undoReview" aria-label="Undo last swipe" disabled>${homeIcon(icons.undo)}</button></div>
-      <small>${overviewDate(start)} – ${overviewDate(end)}</small>
+      <small><b id="reviewCount" aria-live="polite"></b> · ${overviewDate(start)} – ${overviewDate(end)}</small>
       <div id="reviewStage" tabindex="-1">Loading transactions…</div>`;
     const stage=$('reviewStage'),undo=$('undoReview'),exit=$('leaveReview');
+    const mode=$('reviewMode');
+    mode.value=s.mode;
+    mode.onchange=()=>{
+      if(busy)return;
+      session={range,skips:new Set(),history:[],focus:null,mode:mode.value,done:new Set()};
+      attach();
+    };
     exit.onclick=()=>{
       if(history.state?.review)history.back();
       else{history.replaceState({},'',routes.Overview);render()}
     };
     if(FolioPrivacy.active()){stage.textContent='Turn off Scramble to review transactions.';return}
-    let queue=[],busy=false;
-    const active=()=>room.isConnected&&!FolioPrivacy.active();
+    let queue=[],busy=false,signals;
+    const active=()=>stage.isConnected&&!FolioPrivacy.active();
     function lock(value){
-      busy=value;
+      busy=value;mode.disabled=value;
       room.setAttribute('aria-busy',String(value));
       undo.disabled=value||!s.history.length;
       exit.disabled=value;
@@ -73,29 +82,36 @@ const Review=(()=>{
     async function show(){
       if(!active())return;
       s.focus=queue[0]??null;
-      $('reviewCount').textContent=queue.length?queue.length+' left to review':'Review complete';
+      $('reviewCount').textContent=queue.length?queue.length+' left':'Review complete';
       if(!queue.length){
         stage.innerHTML=`<div class="review-finish"><h2>${s.skips.size?'End of this pass':'All caught up'}</h2>
-        ${s.skips.size?'<p>Skipped transactions remain unreviewed.</p><button id="again">Revisit skipped ('+s.skips.size+')</button>':'<p>No more transactions to review for this period.</p>'}
+        ${s.skips.size?'<p>Skipped transactions keep their review status.</p><button id="again">Revisit skipped ('+s.skips.size+')</button>':`<p>${s.mode==='attention'?'Nothing flagged. Select Unreviewed to check the rest.':'No more transactions for this period.'}</p>`}
         <button class="secondary" id="reviewDone">Return home</button></div>`;
         $('reviewDone').onclick=exit.onclick;
         if($('again'))$('again').onclick=()=>{s.skips.clear();s.history=s.history.filter(a=>a.receipt);attach()};
         lock(false);return;
       }
-      const t=await api('review/'+queue[0]);
+      const t=await api('review/'+queue[0]+(s.mode==='all'?'?include_reviewed=true':''));
       if(!active())return;
       const parts=t.splits.length?t.splits:[t];
       const category=parts.map(p=>p.category).join(' · ');
       const excluded=parts.every(p=>p.ignored);
       const tone=excluded?'neutral':t.amount>0?'credit':'debit';
+      const signal=signals.get(t.id);
+      const tip=signal&&({
+        duplicate:'Possible duplicate · Same amount here within one day.',
+        high:'Unusual spend · Typical purchase here is '+money(signal.value)+'.',
+        increase:'Possible monthly price increase from '+money(signal.value)+'.',
+        usual:'Typical purchase here · '+money(signal.value)
+      })[signal.kind];
       const info=t.split_stale?'The bank amount changed. Check the split.':
-        parts.some(p=>p.category==='Uncategorized')?'Choose a category or approve as uncategorized.':
-        excluded?'Excluded from reporting totals.':t.note||'Swipe left to skip or right to approve.';
+        tip|| (parts.some(p=>p.category==='Uncategorized')?'Choose a category or approve as uncategorized.':
+        excluded?'Excluded from reporting totals.':t.note||'Swipe left to skip or right to approve.');
       stage.innerHTML=`<div class="review-deck ${queue.length>1?'stacked':''}">
         <article class="review-card ${tone}">
           <time>${overviewDate(t.reporting_date)}</time>
           <div class="review-core">${merchantBadge(t.merchant)}
-            <h2>${esc(t.merchant)}</h2>
+            <h2><button id="cardMerchant">${esc(t.display_name||t.merchant)} ›</button></h2>
             <strong>${t.amount>0?'+':''}${money(t.amount)}</strong>
             ${t.splits.length
               ? `<button id="reviewCategory" title="${esc(category)}">Edit split · ${parts.length} allocations</button>`
@@ -109,9 +125,9 @@ const Review=(()=>{
           </div>
           <div class="review-meta">${esc(t.account_name)}${t.card_suffix?' •'+esc(t.card_suffix):''}
           ${t.posted!==t.reporting_date?'<small>Posted '+overviewDate(t.posted)+'</small>':''}</div>
-          <p>${esc(info)}</p>
+          ${s.offer===t.id?'<button id="remember">Remember this category ›</button>':'<p>'+esc(t.reviewed?'Reviewed · '+info:info)+'</p>'}
         </article></div>
-        <div class="review-actions">${[['skip','Skip'],['edit','Edit'],['approve','Approve']].map(([id,title])=>`<button id="review-${id}"><span>${homeIcon(icons[id])}</span>${title}</button>`).join('')}</div>`;
+        <div class="review-actions">${[['skip','Skip'],['edit','Edit'],['approve',t.reviewed?'Next':'Approve']].map(([id,title])=>`<button id="review-${id}"><span>${homeIcon(icons[id])}</span>${title}</button>`).join('')}</div>`;
       const card=stage.querySelector('article');
       async function choose(action){
         if(busy||!active())return;
@@ -121,8 +137,12 @@ const Review=(()=>{
         const motion=matchMedia('(prefers-reduced-motion: reduce)').matches?null:
           card.animate([{transform:card.style.transform||'none',opacity:1},{transform:'translateX('+(right?1:-1)*Math.max(500,innerWidth)+'px) rotate('+(right?14:-14)+'deg)',opacity:0}],{duration:220,easing:'ease-in',fill:'forwards'});
         try{
-          const result=right?await api('review/'+t.id,'POST',{version:t.version}):{};
-          if(right)state.summary.pending=Math.max(0,state.summary.pending-1);
+          const result=right&&!t.reviewed?await api('review/'+t.id,'POST',{version:t.version}):{};
+          s.offer=null;
+          if(right){
+            s.done.add(t.id);
+            if(!t.reviewed)state.summary.pending=Math.max(0,state.summary.pending-1);
+          }
           else s.skips.add(t.id);
           s.history.push({id:t.id,receipt:result.receipt});
           queue.shift();
@@ -130,6 +150,8 @@ const Review=(()=>{
           await show();
         }catch(e){failed(e)}
       }
+      $('cardMerchant').onclick=()=>merchantPage(t.id).catch(failed);
+      if($('remember'))$('remember').onclick=()=>fmRuleEditor({merchant:t.merchant,category:t.category,direction:t.amount<0?'expense':'income'});
       const picker=$('reviewCategory');
       if(t.splits.length)picker.onclick=()=>splitEditor(t);
       else picker.onchange=async()=>{
@@ -138,6 +160,7 @@ const Review=(()=>{
         try{
           await api('transactions/'+t.id+'/quick-label','PATCH',
             {field:'category',expected:t.category,value:picker.value});
+          s.offer=picker.value==='Uncategorized'?null:t.id;
           // Reload the card version and totals before allowing approval.
           if(active())await refresh();
         }catch(e){failed(e)}
@@ -157,16 +180,20 @@ const Review=(()=>{
           await api('review/'+last.id,'POST',{undo:true,version:last.receipt});
           state.summary.pending++;
         }else s.skips.delete(last.id);
-        s.history.pop();s.focus=last.id;
+        s.done.delete(last.id);s.offer=null;s.history.pop();s.focus=last.id;
         if(active())attach();
       }catch(e){failed(e)}
     };
     lock(true);
-    api('review?'+range).then(ids=>{
+    api('review?'+range+'&mode='+s.mode).then(items=>{
       if(!active())return;
+      signals=new Map(items.map(item=>[item.id,item]));
+      const ids=items.map(item=>item.id).filter(id=>!s.done.has(id));
+      // A quick edit can resolve the flag. Keep the card until the user swipes.
+      if(s.mode==='attention'&&s.focus!=null&&!ids.includes(s.focus)&&!s.done.has(s.focus))ids.unshift(s.focus);
       const remaining=new Set(ids);
       s.skips=new Set([...s.skips].filter(id=>remaining.has(id)));
-      state.summary.pending=ids.length;
+      if(s.mode==='unreviewed')state.summary.pending=ids.length;
       queue=ids.filter(id=>!s.skips.has(id));
       if(queue.includes(s.focus))queue.unshift(...queue.splice(queue.indexOf(s.focus),1));
       return show();
