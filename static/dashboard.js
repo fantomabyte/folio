@@ -106,7 +106,7 @@ const Dashboard=(()=>{
   }
   async function watch(){
     const root=$('pins'),button=$('editPins'),box=$('pinDetail');
-    if(!root)return;
+    if(!root||root.closest(".offstage"))return;
     box.replaceChildren();box.hidden=true;button.disabled=true;
     if(FolioPrivacy.active()){root.textContent='Watchlist hidden while Scramble is on.';return}
     const end=today(),start=end.slice(0,8)+'01';

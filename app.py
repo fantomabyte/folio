@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from deployment_security import request_origin, configured_origin
 import splits
 import folio_auth
+import push
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -32,7 +33,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.7.0-beta.26', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.7.0-beta.27', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -72,6 +73,7 @@ def init():
         alerts.ensure(c)
         import insights
         insights.ensure(c)
+        push.ensure(c)
         from operations_health import ensure as ensure_health
         ensure_health(c)
         from planning import ensure as ensure_planning
@@ -378,6 +380,10 @@ import alerts
 alerts.install(app,db,init)
 import insights
 insights.install(app,db,init)
+push.install(app,db,lambda: LIVE and os.getenv("FOLIO_HTTPS_ORIGIN","").startswith("https://"))
+
+@app.get("/folio-worker.js")
+def push_worker(): return FileResponse(ROOT/"static"/"folio-worker.js",media_type="application/javascript")
 planning_ods.install(app,db,init)
 import bill_intelligence
 bill_intelligence.install(app,db,init,lambda:LIVE,lambda:DB)
@@ -402,6 +408,9 @@ if __name__=='__main__':
         gmail_worker = Thread(target=run_scheduler, args=(stop, 30, lambda: gmail_orders.background(db, init, LIVE)), daemon=True, name='folio-gmail')
         gmail_worker.start()
     bill_workers=[]
+    if LIVE and os.getenv("FOLIO_HTTPS_ORIGIN","").startswith("https://"):
+        t=Thread(target=push.run,args=(stop,db),daemon=True,name="folio-push")
+        t.start();bill_workers.append(t)
     if LIVE:
         for source,interval in (('proton',30),('gmail',30),('plaid',1440)):
             t=Thread(target=run_scheduler,args=(stop,interval,lambda source=source:bill_intelligence.background(db,init,lambda:DB,source)),daemon=True,name='folio-bills-'+source)

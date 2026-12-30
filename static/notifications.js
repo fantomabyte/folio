@@ -10,7 +10,7 @@ const Notifications=(()=>{
     price:['Subscription price increase','M3 17l7-7 4 4 7-9m-7 0h7v7'],
     paycheck:['Paycheck deposits','M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5']
   };
-  let data,view='Inbox',busy=false,serial=0,failed=false;
+  let fetching=false,data,view='Inbox',busy=false,serial=0,failed=false;
   const active=()=>data.items.filter(a=>a.status!=='dismiss');
   const unread=()=>data?active().filter(a=>a.status==='new'):[];
   function badge(){
@@ -18,23 +18,31 @@ const Notifications=(()=>{
     b.hidden=!n;b.textContent=n>99?'99+':String(n);
     bell.setAttribute('aria-label',n?'Notifications, '+n+' unread':'Notifications');
   }
-  async function reload(){
+  async function reload(reuse=false){
+    if(reuse&&fetching)return;
     const id=++serial;
+    fetching=false;
     if(FolioPrivacy.active()){
       data=null;bell.disabled=true;badge();box.close();box.replaceChildren();return;
     }
     bell.disabled=false;
     if(busy)return;
     try{
+      fetching=true;
       const result=await api('alerts?as_of='+today());
       if(id!==serial||FolioPrivacy.active()||busy)return;
       failed=false;data=result;
     }catch{
       if(id!==serial)return;
       failed=true;data=null;
-    }
+    }finally{if(id===serial)fetching=false}
     badge();
-    if(box.open&&view!=='Settings')draw();
+    if(box.open&&view!=="Settings"){
+      const focused=document.activeElement;
+      const action=focused?.dataset.act, key=focused?.closest("[data-key]")?.dataset.key;
+      draw();
+      if(action){const next=[...box.querySelectorAll("[data-act]")].find(b=>b.dataset.act===action&&b.dataset.view===focused.dataset.view&&b.closest("[data-key]")?.dataset.key===key);next?.focus({preventScroll:true})}
+    }
   }
   function copy(a){
     const date=a.day?overviewDate(a.day):'';
@@ -58,7 +66,7 @@ const Notifications=(()=>{
   function settings(){
     const p=data.settings;
     const choice=(k,title,opts,unit)=>select(k,title,String(p[k]),opts.map(v=>[String(v),v+(k==='lead'&&v===1?' day ahead':unit)]));
-    return `<form id="alertPrefs"><h3>Alert types</h3><div class="alertGroup">
+    return `<div id="pushDevice"></div><form id="alertPrefs"><h3>Alert types</h3><div class="alertGroup">
       ${Object.entries(types).map(([id,[name,icon]])=>`<label><span class="alertIcon ${id}">${homeIcon(icon)}</span>${name}<input type="checkbox" role="switch" name="${id}" ${p.muted.includes(id)?'':'checked'}></label>`).join('')}</div>
       <h3>When to alert me</h3>
       ${choice('lead','Payment reminder',[1,3,7],' days ahead')}
@@ -83,6 +91,7 @@ const Notifications=(()=>{
       if(!items.length)content+='<p class="empty">'+(view==='Inbox'?'You’re all caught up.':'No '+view.toLowerCase()+' alerts.')+'</p>';
     }
     box.innerHTML=`<div class="inboxHead"><button aria-label="${prefs?'Back':'Alert settings'}" data-act="${prefs?'back':'settings'}" ${data?'':'disabled'}>${homeIcon(prefs?'M20 12H4m7 7-7-7 7-7':'M3 7h6m4 0h8M3 17h10m4 0h4M9 5h4v4H9zm4 10h4v4h-4z')}</button><h2 id="inboxTitle">${prefs?'Alert settings':'Notifications'}</h2><button data-act="close" aria-label="Close">×</button></div><div id="alertError" role="alert"></div>${content}`;
+    if(prefs)FolioPush.attach();
   }
   function jump(a){
     if(a.kind==='duplicate'){
@@ -120,7 +129,7 @@ const Notifications=(()=>{
     if(busy)return;
     if(act==='retry')return reload();
     if(['tab','settings','back'].includes(act)){
-      view=b.dataset.view||(act==='settings'?'Settings':'Inbox');draw();box.scrollTop=0;return;
+      view=b.dataset.view||(act==='settings'?'Settings':'Inbox');draw();box.scrollTop=0;box.querySelector(act==="tab"?"[aria-pressed=true]":".inboxHead button")?.focus({preventScroll:true});return;
     }
     const a=data.items.find(i=>i.key===b.closest('[data-key]')?.dataset.key);
     const targets=a?[a]:unread();
@@ -133,7 +142,7 @@ const Notifications=(()=>{
       if(act==='open'&&box.open){box.close();jump(a)}
     });
   };
-  bell.onclick=()=>{view='Inbox';draw();box.showModal();box.scrollTop=0;reload()};
+  bell.onclick=()=>{view='Inbox';draw();box.showModal();box.scrollTop=0;reload(true)};
   box.onclose=()=>box.replaceChildren();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&data)reload()});
   return {reload};

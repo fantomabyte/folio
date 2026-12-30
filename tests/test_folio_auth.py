@@ -103,3 +103,14 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(code.headers['cache-control'],'private, max-age=86400')
         for path in ['/Overview/','/api/workspace','/api/export','/static/index.html']:
             self.assertEqual(self.client.get(path).headers['cache-control'],'no-store')
+
+    def test_push_requires_unlock(self):
+        app.init()
+        worker=self.client.get('/folio-worker.js')
+        self.assertEqual(worker.status_code,200)
+        self.assertIn('javascript',worker.headers['content-type'])
+        self.assertEqual(self.client.get('/api/push').status_code,401)
+        self.assertIn('unlock.js',self.client.get('/Overview/?inbox=1').text)
+        self.post('password',{'password':PASSWORD}).raise_for_status()
+        self.assertIn('key',self.client.get('/api/push').json())
+        self.assertIn('notifications.js',self.client.get('/Overview/?inbox=1').text)

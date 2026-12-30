@@ -458,3 +458,32 @@ body #inbox {border:none;width:min(100%,460px);max-width:100%;padding:0 16px 22p
 .insBars a:hover i {background:var(--accent)}
 .insNote {padding:13px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.45}
 .insNote:last-child {border:0}
+
+/* Keyboard and touch access across themes */
+:where(button,a,select,input,summary,textarea):focus-visible {
+ outline:3px solid var(--accent);outline-offset:3px
+}
+#inbox .inboxHead button:focus-visible,body aside button:focus-visible {outline-color:#8ff3dc}
+#inbox button,#alertPrefs .alertGroup label {min-height:44px}
+#inbox .alertRow button:is([data-act=dismiss],[data-act=restore]) {min-width:44px}
+#inbox .alertRow {gap:0}
+#inbox .pushCard {padding:16px}
+.pushCard strong {display:flex;align-items:center;gap:10px}
+.pushCard strong:before {content:"";width:10px;height:10px;background:var(--accent);border-radius:100%}
+.pushCard div {display:flex;gap:10px;flex-wrap:wrap}
+.pushCard div:not(:empty) {margin-top:14px}
+#inbox .pushCard button {flex:1;padding:9px;font-size:15px}
+.pushCard input {font-size:16px;flex:1 0 100%;min-width:0}
+#inbox .renewTabs button[aria-pressed=true],#insPage .renewTabs button[aria-pressed=true] {box-shadow:inset 0 -3px var(--accent)}
+#insPage .insBars {scroll-snap-type:x proximity;scrollbar-width:thin;padding:6px}
+#insPage .insBars a {scroll-snap-align:end;min-width:max-content}
+#insPage .insBars a:last-child i {background:var(--accent)}
+@media(max-width:700px){
+ #alertPrefs select,#insPage select,#insPage input {font-size:16px}
+ #insPage .line {flex-wrap:wrap}
+ #insPage .line strong {margin-left:auto}
+ #insPage .insChoices {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after {scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
+}

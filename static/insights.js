@@ -1,5 +1,6 @@
 'use strict';
 const Insights=(()=>{
+  let pendingBrief;
   let tab='Spending', range='6', category='', month='', seq=0;
   const shell=()=>'<div id="insPage" class="stack" aria-live="polite"></div>';
   const line=(name,val)=>'<div class="line"><span>'+esc(name)+'</span><strong>'+val+'</strong></div>';
@@ -72,10 +73,16 @@ const Insights=(()=>{
           '<div class="toolbar"><button data-trackedit="'+i+'">Update</button><button class="ghost" data-trackremove="'+i+'">Remove</button></div></section>';
       }).join('');
   }
-  async function attach(){
+  async function attach(visible=false){
+    pendingBrief?.disconnect();
     const id=++seq, brief=$('insBrief'),root=brief||$('insPage');
     if(!root)return;
+    if(brief&&brief.closest(".offstage"))return;
     if(brief)$('openInsights').onclick=()=>{tab='Spending';month='';range='6';category='';navigate('Insights')};
+    if(brief&&!visible&&!FolioPrivacy.active()&&window.IntersectionObserver){
+      pendingBrief=new IntersectionObserver(entries=>{if(id===seq&&entries.some(e=>e.isIntersecting))attach(true)},{rootMargin:"360px"});
+      pendingBrief.observe(brief);return;
+    }
     if(FolioPrivacy.active()){root.textContent='Turn off Scramble to view insights.';return}
     const now=today(),last=!brief&&range==='last', period=brief?now.slice(0,7):last?(Number(now.slice(0,4))-1)+'-12':month||now.slice(0,7);
     const day=period===now.slice(0,7)?now:period+'-'+new Date(+period.slice(0,4),+period.slice(5),0).getDate();
