@@ -228,3 +228,9 @@ const Dashboard=(()=>{
     finally{pending=false;settle()}
   });
 })();
+
+// iOS may rubber-band the viewport even with overscroll containment.
+document.querySelector('aside').addEventListener('touchmove',e=>{
+  if(phoneLayout.matches && e.cancelable && e.touches.length===1 &&
+     !e.target.closest('#nav,#mobileMore'))e.preventDefault();
+},{passive:false});

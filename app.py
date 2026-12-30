@@ -32,7 +32,7 @@ if SANDBOX:
     DB = ROOT / 'data' / 'plaid-sandbox.sqlite3'
 os.umask(0o077)
 if DEMO and 'FOLIO_DB' not in os.environ: DB = ROOT / 'data' / 'demo.sqlite3'
-app = FastAPI(title='Folio', version='0.7.0-beta.19', docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title='Folio', version='0.7.0-beta.20', docs_url=None, redoc_url=None, openapi_url=None)
 
 @contextmanager
 def db():
@@ -50,6 +50,10 @@ def db():
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY, name TEXT NOT NULL, institution TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL CHECK(kind IN ('cash','credit','investment','asset','liability')), balance INTEGER NOT NULL DEFAULT 0, external_key TEXT UNIQUE);
 CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id), posted TEXT NOT NULL, merchant TEXT NOT NULL, amount INTEGER NOT NULL, category TEXT NOT NULL DEFAULT 'Uncategorized', note TEXT NOT NULL DEFAULT '', ignored TEXT NOT NULL DEFAULT '' CHECK(ignored IN ('','budget','everything')), tags TEXT NOT NULL DEFAULT '', external_key TEXT UNIQUE);
+CREATE TABLE IF NOT EXISTS tx_review(tx_id INTEGER PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE, receipt TEXT NOT NULL, reviewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TRIGGER IF NOT EXISTS tx_review_changed AFTER UPDATE OF merchant,posted,amount,account_id ON transactions
+WHEN OLD.merchant<>NEW.merchant OR OLD.posted<>NEW.posted OR OLD.amount<>NEW.amount OR OLD.account_id<>NEW.account_id
+BEGIN DELETE FROM tx_review WHERE tx_id=NEW.id; END;
 CREATE INDEX IF NOT EXISTS transactions_posted_idx ON transactions(posted DESC,id DESC);
 CREATE INDEX IF NOT EXISTS transactions_category_posted_idx ON transactions(category,posted DESC,id DESC);
 CREATE TABLE IF NOT EXISTS bills(id INTEGER PRIMARY KEY, name TEXT NOT NULL, amount INTEGER NOT NULL CHECK(amount>=0), due TEXT NOT NULL, cadence TEXT NOT NULL DEFAULT 'monthly', paid INTEGER NOT NULL DEFAULT 0);

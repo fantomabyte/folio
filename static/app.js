@@ -36,7 +36,7 @@ async function refresh(signal){
   ]);
   if(signal?.aborted)return;
   state={...workspace,plaid};render()}
-function navigate(p,push=true){if(!routes[p])return;overviewSerial++;page=p;if(push&&location.pathname!==routes[p])history.pushState({folioPage:true},'',routes[p]);notice('');render();if(standalone&&push)window.scrollTo(0,0)}
+function navigate(p,push=true){if(!routes[p])return;overviewSerial++;page=p;if(push&&(location.pathname!==routes[p]||location.hash==='#review'))history.pushState({folioPage:true},'',routes[p]);notice('');render();if(standalone&&push)window.scrollTo(0,0)}
 function readDrillFilters(search=location.search){const params=new URLSearchParams(search);if(!params.has('category')&&!params.has('start')&&!params.has('end')&&!params.has('spending'))return;txCategory=params.get('category')||'';txStart=params.get('start')||'';txEnd=params.get('end')||'';txSpending=params.get('spending')==='true';txExcluded=txSpending?'':'all';txAccount='';txQuery='';txTransfers=false;txPage=1;}
 window.addEventListener('popstate',()=>{if(pageFromPath()==='Transactions')readDrillFilters();navigate(pageFromPath(),false)});
 page=pageFromPath();if(page==='Transactions')readDrillFilters();if(location.pathname==='/')history.replaceState({},'',routes[page]);
@@ -131,18 +131,24 @@ function bindHome(){
  dots.forEach((b,i)=>b.onclick=()=>{track.scrollLeft=track.children[i].offsetLeft-track.children[0].offsetLeft;mark(i)});
  $('periodChoice').onchange=e=>changeOverviewPeriod(e.target.value);
  $('homeStyle').onclick=toggleMint;
+ $('startReview').onclick=e=>{
+   e.preventDefault();
+   if(FolioPrivacy.active()){notice('Turn off Scramble to review transactions.');return}
+   history.pushState({folioPage:true,review:true},'','#review');
+   render();window.scrollTo(0,0);
+ };
  $('worthJump').onclick=()=>$('worthHistory').scrollIntoView({block:'center'});
 }
 function overview(){
-  const {income,expense,categories,net_worth,start,end,uncategorized}=state.summary;
+  const {income,expense,categories,net_worth,start,end}=state.summary;
 
-  const params=new URLSearchParams({category:'Uncategorized',start,end});
+  const pending=state.summary.pending;
   const arrow=homeIcon('M9 6l6 6-6 6');
   return `<div class="home-intro">
     ${dateControls()}
-    <a class="home-review" data-drill="1" href="${routes.Transactions}?${params}">
+    <a class="home-review" id="startReview" href="#review">
     ${homeIcon('M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 9 3 3 5-6')}
-    <span><b>Review transactions</b><small>${uncategorized?uncategorized+' uncategorized':'All categorized'} · ${overviewPeriods.find(([v])=>v===overviewPeriod)[1]}</small></span>${arrow}</a></div>
+    <span><b>Review transactions</b><small>${pending?pending+' to review':'All reviewed'} · ${overviewPeriods.find(([v])=>v===overviewPeriod)[1]}</small></span>${arrow}</a></div>
     <div class="overview-top">
     <div id="homeTrack" aria-label="Financial overview" role="region">
     <div class="home-slide home-spend">
@@ -368,14 +374,16 @@ $('railToggle').onclick = () => {
 };
 
 function render(){
- document.body.classList.toggle('folio-home',page==='Overview');
+ const reviewing=page==='Overview'&&location.hash==='#review';
+ document.body.classList.toggle('reviewing',reviewing);
+ document.body.classList.toggle('folio-home',page==='Overview'&&!reviewing);
  document.body.classList.toggle('mint',homeMint&&document.documentElement.dataset.theme!=='contrast');
  $('mode').textContent=state.live?'Plaid Live':state.sandbox?'Plaid Sandbox':state.demo?'Demo Data':'Local Data';renderShell();$('heading').textContent=page;$('subtitle').textContent=pages[page][1];$('primary').disabled=page==='Overview'&&(!state.plaid.configured||!state.plaid.items?.length||syncBusy);$('primary').textContent=page==='Overview'?'Sync Accounts':page==='Accounts'?'+ Add account':page==='Bills'?'+ Add bill':'+ Add transaction';FolioPolish.syncAge($('lastSync'),page,state.plaid,()=>api('plaid/status'));$('primary').hidden=page==='Data & settings'||page==='Planning'||page==='Payments'||fmPages.includes(page);// Preserve the existing action, click binding and live sync timer across renders.
 const actions=document.querySelector('.header-actions');
-$('content').innerHTML=({'Overview':overview,'Transactions':transactions,'Accounts':accounts,'Bills':bills,'Budgets':fmShell,'Planning':FolioPlanning.shell,'Payments':FolioBills.shell,'Recurring':()=>FolioCalendar.shell('Recurring transactions')+fmShell(),'Reports':fmShell,'Rules':fmShell,'Data & settings':settings}[page])();
+$('content').innerHTML=reviewing?'<section id="reviewRoom" aria-label="Review transactions"></section>':({'Overview':overview,'Transactions':transactions,'Accounts':accounts,'Bills':bills,'Budgets':fmShell,'Planning':FolioPlanning.shell,'Payments':FolioBills.shell,'Recurring':()=>FolioCalendar.shell('Recurring transactions')+fmShell(),'Reports':fmShell,'Rules':fmShell,'Data & settings':settings}[page])();
 const destination=$('balanceSync')||document.querySelector('main > header');
 if(actions.parentElement!==destination)destination.append(actions);
-WorkspaceUI.attach();Dashboard.attach();bindHome();bindMetrics();CashFlow.attach();FolioPie.attach($('content'));FolioThemes.attach();
+Review.attach();WorkspaceUI.attach();Dashboard.attach();bindHome();bindMetrics();CashFlow.attach();FolioPie.attach($('content'));FolioThemes.attach();
 const themeChoice=$('themePreference');
 if(themeChoice){
  themeChoice.add(new Option('Folio Mint','mint'),0);
@@ -464,7 +472,7 @@ function splitEditor(t){
 
 function accountEditor(a={}){modal(a.id?'Edit account':'Add account',input('name','Name',a.name||'','text','required')+input('institution','Institution',a.institution||'')+select('kind','Type',a.kind||'cash',[['cash','Cash / bank'],['credit','Credit card'],['investment','Investment'],['asset','Other asset'],['liability','Liability']])+input('balance','Balance (negative for debt)',(a.balance||0)/100,'number','required step="0.01"'),v=>api('accounts'+(a.id?'/'+a.id:''),a.id?'PATCH':'POST',{...v,balance:cents(v.balance)}))}
 function billEditor(b={}){modal(b.id?'Edit bill':'Add bill',input('name','Name',b.name||'','text','required')+input('amount','Amount',(b.amount||0)/100,'number','required min="0" step="0.01"')+input('due','Due date',b.due||today(),'date','required')+select('cadence','Frequency',b.cadence||'monthly',[['one-time','One-time'],['weekly','Weekly'],['biweekly','Biweekly'],['monthly','Monthly'],['quarterly','Quarterly'],['annual','Annual']])+select('paid','Status',b.paid?'yes':'no',[['no','Unpaid'],['yes','Paid']]),v=>api('bills'+(b.id?'/'+b.id:''),b.id?'PATCH':'POST',{...v,amount:cents(v.amount),paid:v.paid==='yes'}))}
-$('primary').onclick=()=>page==='Overview'?manualSync():page==='Accounts'?accountEditor():page==='Bills'?billEditor():txEditor();$('close').onclick=$('cancel').onclick=()=>$('modal').close();$('editor').onsubmit=async e=>{e.preventDefault();$('save').disabled=true;try{const values=Object.fromEntries(new FormData(e.target));delete values.tag_choice;await saveAction(values);$('modal').close();await refresh();notice('Saved.')}catch(err){$('formError').textContent=err.message}finally{$('save').disabled=false}};
+$('primary').onclick=()=>page==='Overview'?manualSync():page==='Accounts'?accountEditor():page==='Bills'?billEditor():txEditor();$('close').onclick=$('cancel').onclick=()=>$('modal').close();$('editor').onsubmit=async e=>{e.preventDefault();$('save').disabled=true;try{const values=Object.fromEntries(new FormData(e.target));delete values.tag_choice;await saveAction(values);$('modal').close();await refresh();if(!$('reviewRoom'))notice('Saved.')}catch(err){$('formError').textContent=err.message}finally{$('save').disabled=false}};
 document.body.addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;let d=b.dataset;try{if(d.accountRegister){
   txAccount=d.accountRegister;
   txQuery=txCategory=txStart=txEnd='';
@@ -576,6 +584,7 @@ async function healthAttach(){
   }catch(e){el.textContent=e.message}
 }
 FolioPrivacy.attach(()=>{
+  if($('reviewRoom'))Review.attach();
   if($('spendPlot'))$('spendPlot').innerHTML=homeSpend();
   if($('homeWorthPlot'))$('homeWorthPlot').replaceChildren();
   if(!FolioPrivacy.active()&&$('homeTrack'))WorkspaceUI.attach();

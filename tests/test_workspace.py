@@ -5,6 +5,34 @@ from fastapi.testclient import TestClient
 import app as m
 
 class WorkspaceTests(unittest.TestCase):
+    def test_review_approve_skip_undo(self):
+        day=date.today().isoformat()
+        path='review?start='+day+'&end='+day
+        with m.db() as c:
+            c.execute("UPDATE transactions SET category='Uncategorized' WHERE id=3")
+        ids=self.get(path)
+        self.assertEqual(ids[0],3)
+        self.assertNotIn(205,ids)
+        before=self.get('workspace')['summary']
+        card=self.get('review/3')
+        response=self.c.post('/api/review/3',json={'version':card['version']})
+        response.raise_for_status()
+        self.assertEqual(self.get(path),ids[1:])
+        self.assertEqual(self.get('workspace')['summary'],dict(before,pending=len(ids)-1))
+        self.assertEqual(self.c.post('/api/review/3',json={'version':'wrong','undo':True}).status_code,409)
+        self.c.post('/api/review/3',json={'version':response.json()['receipt'],'undo':True}).raise_for_status()
+        self.assertEqual(self.get(path),ids)
+
+    def test_review_stale_and_changed(self):
+        version=self.get('review/2')['version']
+        with m.db() as c:
+            c.execute('UPDATE transactions SET amount=-400 WHERE id=2')
+        self.assertEqual(self.c.post('/api/review/2',json={'version':version}).status_code,409)
+        self.c.post('/api/review/2',json={'version':self.get('review/2')['version']}).raise_for_status()
+        with m.db() as c:
+            c.execute('UPDATE transactions SET amount=-500 WHERE id=2')
+        self.assertEqual(self.get('review/2')['amount'],-500)
+
     def test_watch_totals_and_exact_merchant(self):
         day=date.today().isoformat()
         with m.db() as c:

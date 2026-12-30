@@ -111,7 +111,7 @@ body #nav .phone-label {font-weight:500}
  body #nav {background:var(--panel);box-shadow:0 -4px 20px #123c3a0b;border:0}
  body #nav button {color:var(--muted);border-radius:0}
  body #nav button.active {background:none;color:var(--tint);box-shadow:inset 0 2px var(--tint)}
- .home-intro {padding:0 4px 12px}
+ .home-intro {padding:12px 4px}
  .home-date {margin-bottom:7px}
  .home-review {padding:12px 15px;border-radius:21px}
  .home-review small {font-size:14px}
@@ -238,3 +238,44 @@ body:not(.folio-home) #pullNotice {display:none}
 @media(max-width:700px){
  #notice.sync-result:not(:empty) {top:auto;bottom:calc(var(--dock,68px) + env(safe-area-inset-bottom) + 12px);margin:0}
 }
+
+@media screen and (max-width:700px){
+ html,html:has(body.folio-home),body {overscroll-behavior-y:none}
+ body {padding-top:var(--bar)}
+ body aside {position:fixed;inset:0 0 auto;width:100%}
+ body aside .phone-date,body aside .privacy-control {touch-action:pinch-zoom}
+}
+body.reviewing main>header {display:none}
+body.reviewing main {overflow-x:clip}
+#reviewRoom {max-width:440px;margin:auto;text-align:center;color:var(--text)}
+.review-bar,.review-actions {display:flex;align-items:center;justify-content:space-between}
+.review-bar strong {font-size:19px;letter-spacing:-.03em}
+#reviewRoom small {display:block;color:var(--muted)}
+#reviewRoom .review-bar button,#reviewRoom .review-actions button {display:grid;place-items:center;gap:6px;color:inherit;background:none;border:none;width:auto;padding:10px;min-width:44px}
+#reviewStage {margin:24px 6px;outline:none}
+.review-deck {position:relative;isolation:isolate}
+.review-deck.stacked:before {content:"";position:absolute;inset:10px 10px -10px;background:var(--selected);border-radius:26px;box-shadow:var(--shadow);z-index:-1}
+.review-card {position:relative;overflow:hidden;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:space-between;min-height:clamp(340px,54dvh,500px);border:7px solid var(--panel);border-radius:26px;box-shadow:0 6px 32px #123c3a15;padding:19px 12px 12px;background:var(--secondary);touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;transition:transform .23s ease-out;overflow-wrap:anywhere}
+.mint .review-card.credit {background:#d8efea}
+.mint .review-card.debit {background:#e1eefa}
+.mint .review-card.neutral {background:#e8edec}
+.review-card.dragging {transition:none;cursor:grabbing}
+.review-card.approve:after,.review-card.skip:after {position:absolute;inset:0;display:grid;place-content:center;font-size:26px;font-weight:700;color:white;background:#086454e8;content:"✓  Mark reviewed"}
+.review-card.skip:after {content:"Skip for now";background:#33536ee8}
+.review-card time {text-transform:uppercase;letter-spacing:.08em;font-size:13px;font-weight:600}
+.review-core {width:100%;display:grid;justify-items:center;gap:12px}
+.review-core .merchant-initial,.review-core .merchant-logo {width:46px;height:46px;display:grid;place-items:center;background:var(--panel);border-radius:50%;font-weight:700}
+#reviewRoom h2 {font-size:22px;line-height:1.2;margin:0}
+.review-core strong {font-size:clamp(26px,8vw,38px);letter-spacing:-.045em}
+#reviewCategory {background:var(--panel);color:var(--text);border:1px solid currentColor;border-radius:24px;width:auto;max-width:100%;white-space:normal}
+.review-meta,.review-card p {font-size:14px}
+.review-card p {border-radius:14px;background:color-mix(in srgb,var(--panel) 70%,transparent);padding:14px;margin:0;width:100%}
+.review-actions {margin:24px auto 0;max-width:300px;justify-content:space-evenly;font-size:14px}
+.review-actions span {display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:var(--panel);box-shadow:0 3px 16px #123c3a14}
+#review-approve span {background:var(--accent);color:var(--on-accent)}
+.review-finish {background:var(--panel);padding:32px 16px;border-radius:22px}
+.review-finish button {margin:6px}
+@media(prefers-reduced-motion:reduce){.review-card {transition:none}}
+.review-card.approve:after,.review-card.skip:after {place-content:start;padding:46px 22px;font-size:24px;text-align:left;white-space:pre-line;content:"✓\A Mark as\A reviewed"}
+.review-card.skip:after {justify-content:end;text-align:right;content:"↶\A Skip\A for now"}
+body.reviewing footer {display:none}

@@ -1,5 +1,7 @@
 """Bounded UI queries and private workspace preferences; no external network calls."""
 import json
+import hashlib
+import uuid
 from datetime import date, timedelta
 from typing import Literal
 from fastapi import HTTPException, Query
@@ -112,6 +114,14 @@ def overview_bounds(period, as_of=None):
 
 OVERVIEW_INCLUDED = VISIBLE+" AND t.reporting_date>=? AND t.reporting_date<? AND t.ignored='' AND lower(trim(t.category)) NOT IN ('internal transfer','internal transfers','credit card payment','savings transfer','savings transfers')"
 
+PENDING = VISIBLE+" AND t.reporting_date BETWEEN ? AND ? AND NOT EXISTS (SELECT 1 FROM tx_review WHERE tx_id=t.id)"
+
+
+class Decision(BaseModel):
+    version:str=Field(min_length=1,max_length=64)
+    undo:bool=False
+
+
 def install(app,db,init,rows,modes):
     amazon_orders.install(app,db,init)
     @app.get('/api/workspace')
@@ -126,7 +136,49 @@ def install(app,db,init,rows,modes):
             groups=rows(c,"SELECT t.category, SUM(CASE WHEN t.amount>0 THEN t.amount ELSE 0 END) income, SUM(CASE WHEN t.amount<0 THEN -t.amount ELSE 0 END) expense FROM reporting_allocations t WHERE "+OVERVIEW_INCLUDED+" GROUP BY t.category",bounds)
             daily=c.execute("SELECT t.reporting_date,-sum(t.amount) FROM reporting_allocations t WHERE "+OVERVIEW_INCLUDED+" AND t.amount<0 GROUP BY t.reporting_date ORDER BY t.reporting_date",bounds)
             summary={'daily':[[r[0],r[1]] for r in daily],'income':sum(r['income'] for r in groups),'expense':sum(r['expense'] for r in groups),'categories':sorted([[r['category'],r['expense']] for r in groups if r['expense']],key=lambda r:-r[1]),'uncategorized':c.execute('SELECT COUNT(DISTINCT t.id) FROM reporting_allocations t WHERE '+VISIBLE+" AND t.category='Uncategorized' AND t.reporting_date>=? AND t.reporting_date<?",bounds).fetchone()[0],'net_worth':net,'period':period,'start':bounds[0],'end':(end-timedelta(days=1)).isoformat()}
+            summary['pending']=c.execute('SELECT count(*) FROM register_transactions t WHERE '+PENDING,
+                                         (summary['start'],summary['end'])).fetchone()[0]
             return {**modes(),'accounts':accounts,'transactions':splits.attach(c,rows(c,COLS+JOIN+' AND t.reporting_date>=? AND t.reporting_date<? ORDER BY t.reporting_date DESC,t.id DESC LIMIT 5',bounds)),'bills':rows(c,'SELECT * FROM bills ORDER BY due'),'audit':rows(c,'SELECT id,tx_id,changed_at FROM audit ORDER BY id DESC LIMIT 50'),'summary':summary,'labels':catalog(c),'property':prop}
+
+    def review_card(c,tx_id):
+        amazon_orders.ensure_schema(c)
+        items=rows(c,COLS+JOIN+" AND t.id=? AND NOT EXISTS (SELECT 1 FROM tx_review WHERE tx_id=t.id)",(tx_id,))
+        if not items:
+            raise HTTPException(409,'This transaction is no longer in the queue. Reload to continue.')
+        card=splits.attach(c,items)[0]
+        card['version']=hashlib.sha256(json.dumps(card,sort_keys=True).encode()).hexdigest()
+        return card
+
+    @app.get('/api/review')
+    def queue(start:date,end:date):
+        init()
+        with db() as c:
+            # Only send IDs for the queue. Load full edit data one card at a time.
+            ids=c.execute("""SELECT t.id FROM register_transactions t WHERE """+PENDING+"""
+              ORDER BY EXISTS(SELECT 1 FROM effective_transactions e WHERE e.id=t.id AND e.category='Uncategorized') DESC,
+              t.reporting_date DESC,t.id DESC""",(start.isoformat(),end.isoformat()))
+            return [r[0] for r in ids]
+
+    @app.get('/api/review/{tx_id}')
+    def get_card(tx_id:int):
+        init()
+        with db() as c:
+            return review_card(c,tx_id)
+
+    @app.post('/api/review/{tx_id}')
+    def decide(tx_id:int,decision:Decision):
+        init()
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if decision.undo:
+                if not c.execute('DELETE FROM tx_review WHERE tx_id=? AND receipt=?',(tx_id,decision.version)).rowcount:
+                    raise HTTPException(409,'Review changed. Reload to continue.')
+                return {'reviewed':False}
+            if review_card(c,tx_id)['version']!=decision.version:
+                raise HTTPException(409,'Transaction changed. Reload to review the latest details.')
+            receipt=uuid.uuid4().hex
+            c.execute('INSERT INTO tx_review(tx_id,receipt) VALUES(?,?)',(tx_id,receipt))
+            return {'reviewed':True,'receipt':receipt}
 
     @app.get('/api/workspace/watch')
     def watch(as_of:date):
